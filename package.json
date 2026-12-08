@@ -1,0 +1,13 @@
+{
+  "name": "numeral-site-scripts",
+  "private": true,
+  "description": "Scripts for the Numeral Webflow site, served via jsDelivr. Dev tooling only: nothing here is shipped.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:min": "node test/minify.mjs && BEACON_FILE=test/.min/numeral-attribution.min.js node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.0",
+    "terser": "^5.31.0"
+  }
+}
