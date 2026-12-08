@@ -27,7 +27,7 @@ Do these in order once the Mass backend exists.
    - ignores referrers that send people back to the site after they've arrived (sign-in, booking and payment pages), so they don't become a false last touch. The attribution script stores raw data and applies no attribution logic, as the artifact requires.
 4. **Switch sending on.** Set `mass.enabled: true` (or remove the flag), then release it like any change (see [Releasing a change](#releasing-a-change)).
 5. **Backfill people who converted before launch from HubSpot**, matching by email. HubSpot's first page URL per contact already holds the ad parameters (UTMs, `hsa_cam`, `hsa_ad`, gclid), and HubSpot tracks original and latest source. That covers last touch. It won't have the middle visits or a `form_submission_id`.
-6. **Optional:** serve the file from Mass instead of jsDelivr (e.g. `sales.numeralhq.com/numeral-attribution.js`) and update the Webflow loader.
+6. **Optional:** serve the file from Mass instead of jsDelivr (e.g. `sales.numeralhq.com/numeral-attribution.js`) and update the script tag in Webflow's Head code.
 7. **HubSpot needs nothing.** HubSpot is being removed, so no HubSpot field is added for the submission ID.
 
 ---
@@ -43,9 +43,9 @@ Do these in order once the Mass backend exists.
 | Consent hook | **Removed** | Not needed. |
 | Hidden `form_submission_id` field | **Off.** Optional later (checklist above); Mass matches by email plus timestamp meanwhile | Nothing uses it until Chili Piper maps it, and it could make HubSpot reject the Get Started form if that form sends every field to HubSpot. |
 | HubSpot | **No changes** | Mass replaces HubSpot. The submission ID isn't needed there. |
-| Installing on the site | **A site-wide Webflow script, `NumeralAttribution`, in the head.** It's a one-line loader that adds the attribution script from jsDelivr. | No Mass code goes on the site. Registered through Webflow's API so the existing Head code block isn't rewritten. |
+| Installing on the site | **One script tag in Webflow's site-wide Head code** that loads the attribution script from jsDelivr. | No Mass code goes on the site. Registered through Webflow's API so the existing Head code block isn't rewritten. |
 | Hosting the file | **jsDelivr, from this repo, pinned to a release tag** (Dec 8) | Same as the other site scripts: one release process, every version stays available, rollback = point at the previous tag. GitHub Pages was considered and dropped. |
-| Change control | Marcello approves every pull request. Nothing goes live until the Webflow loader points at a new tag. | A merge alone changes nothing on the site, so every release is deliberate. |
+| Change control | Marcello approves every pull request. Nothing goes live until the script tag in Webflow points at a new tag. | A merge alone changes nothing on the site, so every release is deliberate. |
 | Webflow Optimize | **Tabled.** Code stays commented out. When on, store every experiment as a joined value: `experienceId:variationId` pairs joined with `\|` | IDs don't change when tests are renamed, and keeping all pairs lets Mass decide which experiment counts. |
 | Campaign and ad IDs | Read from the parameters the ads **already** carry: `campaign_id` → `hsa_cam` → `utm_id`, and `ad_id` → `hsa_ad` | Checked against 100 recent paid contacts in HubSpot: Google and Bing URLs already carry these through HubSpot ad tracking. No ad URL changes needed. |
 | Safari's 7-day storage cleanup | **Accepted** | Safari can delete stored visits after 7 days of browsing without visiting the site. Last touch is almost always the visit right before the form, so the main attribution is unaffected. Only earlier touches (the Influence field) can be lost. |
@@ -171,26 +171,23 @@ Notes:
 
 ## How Webflow loads it
 
-Unlike the globe scripts, the attribution script runs on **every page**, so it isn't in any page's custom code. It's a site-wide script registered through Webflow's API, named `NumeralAttribution`, placed in the head. It's a one-line loader:
-
-```js
-(function(){var s=document.createElement('script');s.async=true;s.src='https://cdn.jsdelivr.net/gh/mpr22/numeral-site-scripts@v1.3.0/attribution/numeral-attribution.min.js';(document.head||document.documentElement).appendChild(s);})();
-```
-
-It doesn't appear in Site settings → Custom code → Head. Claude can update it through the Webflow API. If you'd rather manage it by hand, delete the registered script and paste this into the Head code box instead:
+The attribution script runs on **every page**, so it's in the site-wide code: Site settings → Custom code → Head code, at the very end:
 
 ```html
+<!-- Attribution script. Docs + releases: github.com/mpr22/numeral-site-scripts/tree/main/attribution -->
 <script async src="https://cdn.jsdelivr.net/gh/mpr22/numeral-site-scripts@v1.3.0/attribution/numeral-attribution.min.js"></script>
 ```
+
+Edit it there like any other custom code. (Until Dec 8, 2026 it was an app-registered Webflow script, which can't be edited in Webflow's UI, so it was moved into Head code.)
 
 ## Releasing a change
 
 1. Edit `attribution/numeral-attribution.js`, and set `VERSION` near the top to the tag you're about to create. It's sent with every submission as `script_version`.
 2. In `attribution/`, run `npm ci` once, then `npm test` and `npm run test:min`. The pull request runs the same tests automatically.
 3. Merge, then create the tag: on GitHub, Releases → Draft a new release → new tag (e.g. `v1.2.2`) on `main` → Publish. Or from a terminal: `git tag v1.2.2 && git push origin --tags`. Never move an existing tag: jsDelivr caches tagged files permanently.
-4. Point the `NumeralAttribution` loader at the new tag (registered script version + URL), then publish the site.
+4. In Webflow's Head code, change the tag in the attribution script URL (e.g. `@v1.3.0` → `@v1.3.1`), save, then publish the site.
 
-Rolling back = point the loader at the previous tag and publish.
+Rolling back = change the URL back to the previous tag and publish.
 
 ## Tests
 
@@ -202,8 +199,9 @@ Tabled for now. When Optimize tests go live:
 
 1. In `attribution/numeral-attribution.js`, uncomment the `addExperiment` function (in the "Webflow Optimize" section) and the three Optimize lines right after `capture()` in startup. That code has been checked to work when switched on.
 2. Check that the field names it reads (`experienceId`, `variationId`) match what `wf.onVariationRecorded` actually returns on your site. Log one result in the browser console to confirm.
-3. Replace the `NumeralAttribution` loader's code in Webflow with this version (it must stay under Webflow's 2,000-character limit for these scripts). Its first part catches variations right away and holds them until the attribution script arrives, because Optimize doesn't replay variations recorded before a listener exists:
-   ```js
+3. In Webflow's Head code, replace the attribution `<script async src=…>` tag with this version. Its first part catches variations right away and holds them until the attribution script arrives, because Optimize doesn't replay variations recorded before a listener exists:
+   ```html
+   <script>
    window.__numeralOptimizeQueue = window.__numeralOptimizeQueue || [];
    if (window.wf && typeof wf.ready === 'function') {
      wf.ready(function () {
@@ -211,6 +209,7 @@ Tabled for now. When Optimize tests go live:
      });
    }
    (function(){var s=document.createElement('script');s.async=true;s.src='https://cdn.jsdelivr.net/gh/mpr22/numeral-site-scripts@vX.Y.Z/attribution/numeral-attribution.min.js';(document.head||document.documentElement).appendChild(s);})();
+   </script>
    ```
    Confirm that `wf` exists at that point in the head on the live site. If it doesn't, the listener never registers.
 4. Release as usual.
