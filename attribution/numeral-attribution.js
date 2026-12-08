@@ -1,8 +1,8 @@
 /*!
- * Numeral attribution script v1.2.1
+ * Numeral attribution script v1.3.0
  * Captures each acquisition visit, keeps unsent visits in localStorage, and
  * sends them with every lead-form submission. Spec: "Website specs" tab of the
- * Opportunity Attribution artifact. Docs: docs/numeral-attribution.md
+ * Opportunity Attribution artifact. Docs: attribution/README.md
  *
  * Release: bump VERSION below to match the new tag (it is sent as script_version).
  *
@@ -14,7 +14,7 @@
 
   if (window.NumeralAttribution && window.NumeralAttribution.__loaded) return;
 
-  var VERSION = '1.2.1';
+  var VERSION = '1.3.0';
 
   var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
   var CLICK_IDS = ['gclid', 'gbraid', 'wbraid', 'msclkid', 'fbclid', 'li_fat_id', 'twclid', 'ttclid', 'rdt_cid', 'oppref'];
