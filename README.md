@@ -18,7 +18,7 @@ https://cdn.jsdelivr.net/gh/mpr22/numeral-site-scripts@<tag>/<folder>/<file>.min
 ```
 
 - **Coverage:** two script tags in the Coverage page's custom code, before `</body>` (see [`coverage/README.md`](coverage/README.md)).
-- **Attribution:** a site-wide Webflow script in the head named `NumeralAttribution` (see [`attribution/README.md`](attribution/README.md)).
+- **Attribution:** one script tag at the end of Site settings → Custom code → Head code (see [`attribution/README.md`](attribution/README.md)).
 
 jsDelivr minifies a file when you ask for `.min.js`, so the repo only holds readable source.
 
