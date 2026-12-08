@@ -5,6 +5,7 @@ Scripts that run in visitors' browsers on numeral.com. Webflow loads them from j
 | Folder | Where it runs | What it does |
 |---|---|---|
 | [`coverage/`](coverage/) | Coverage page | `coverage-globe.js`: 3D coverage map coloured from the VAT CMS table. `coverage-table.js`: status icons and the All / Live / Coming Soon filter. |
+| [`attribution/`](attribution/) | Every page (Head code) | `numeral-attribution.js`: records how visitors arrive and sends that history with form submissions to Mass. Has its own tests. |
 
 ## How Webflow loads them
 
@@ -14,16 +15,18 @@ From jsDelivr, pinned to a release tag:
 https://cdn.jsdelivr.net/gh/mpr22/numeral-site-scripts@<tag>/<folder>/<file>.min.js
 ```
 
-The Coverage page has two script tags in its custom code, before `</body>` (see [`coverage/README.md`](coverage/README.md)). jsDelivr minifies a file when you ask for `.min.js`.
+- **Coverage:** two script tags in the Coverage page's custom code, before `</body>`, on tag `v1.3.0` (see [`coverage/README.md`](coverage/README.md)).
+- **Attribution:** one script tag at the end of Site settings → Custom code → Head code, on its own tags named `attribution-vX.Y.Z` (see [`attribution/README.md`](attribution/README.md)).
+
+jsDelivr minifies a file when you ask for `.min.js`.
 
 ## Releasing a change
 
 1. Edit the file on a branch and open a pull request.
-2. Merge, then GitHub → Releases → Draft a new release → new tag on `main` → Publish. Never move an existing tag: jsDelivr caches tagged files permanently.
+2. Merge, then GitHub → Releases → Draft a new release → new tag on `main` → Publish (`attribution-vX.Y.Z` for the attribution script). Never move an existing tag: jsDelivr caches tagged files permanently.
 3. In Webflow, change the tag in the affected script URLs, then publish.
 
 ## Related repos
 
-- [`numeral-attribution`](https://github.com/mpr22/numeral-attribution) (public): the site-wide attribution script that sends visit history to Mass. It lived in `attribution/` here until Dec 8, 2026.
 - [`numeral-automations`](https://github.com/mpr22/numeral-automations) (private): scheduled automations, such as the Luma → Webflow events sync.
 - `numeral-webflow-forms` (private): source for the custom code on the site's forms.

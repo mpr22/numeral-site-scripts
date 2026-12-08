@@ -1,0 +1,11 @@
+{
+  "name": "numeral-attribution",
+  "private": true,
+  "description": "Dev tooling for numeral-attribution.js (tests only). Nothing here is shipped.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.0"
+  }
+}
