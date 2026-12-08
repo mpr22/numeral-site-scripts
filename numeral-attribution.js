@@ -1,10 +1,10 @@
 /*!
- * Numeral attribution beacon v1.2.0
+ * Numeral attribution script v1.2.1
  * Captures each acquisition visit, keeps unsent visits in localStorage, and
  * sends them with every lead-form submission. Spec: "Website specs" tab of the
  * Opportunity Attribution artifact. Docs: docs/numeral-attribution.md
  *
- * Release: bump VERSION below to match the new tag (it is sent as beacon_version).
+ * Release: bump VERSION below to match the new tag (it is sent as script_version).
  *
  * Mass delivery is OFF until the backend exists. Until then nothing is posted
  * and visits stay in localStorage. Set `mass.enabled` to true once Mass is live.
@@ -14,7 +14,7 @@
 
   if (window.NumeralAttribution && window.NumeralAttribution.__loaded) return;
 
-  var VERSION = '1.2.0';
+  var VERSION = '1.2.1';
 
   var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
   var CLICK_IDS = ['gclid', 'gbraid', 'wbraid', 'msclkid', 'fbclid', 'li_fat_id', 'twclid', 'ttclid', 'rdt_cid', 'oppref'];
@@ -346,13 +346,13 @@
     for (var name in fields) {
       if (!Object.prototype.hasOwnProperty.call(fields, name)) continue;
       // A form field can never overwrite a spec field (e.g. an input named "source").
-      if (Object.prototype.hasOwnProperty.call(payload, name) || name === 'beacon_version' || name === 'visits') {
+      if (Object.prototype.hasOwnProperty.call(payload, name) || name === 'script_version' || name === 'visits') {
         if (name !== 'email') log('form field skipped, name is reserved:', name);
         continue;
       }
       payload[name] = fields[name];
     }
-    payload.beacon_version = VERSION;
+    payload.script_version = VERSION;
     payload.visits = visits;
 
     if (form) { form.__numeralAttrPayload = payload; form.__numeralAttrAt = Date.now(); }

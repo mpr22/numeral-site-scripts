@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
-// BEACON_FILE=<path> runs the same suite against another copy, e.g. the minified one CI builds.
-const FILE = process.env.BEACON_FILE ? new URL('../' + process.env.BEACON_FILE, import.meta.url) : new URL('../numeral-attribution.js', import.meta.url);
+// SCRIPT_FILE=<path> runs the same suite against another copy, e.g. the minified one CI builds.
+const FILE = process.env.SCRIPT_FILE ? new URL('../' + process.env.SCRIPT_FILE, import.meta.url) : new URL('../numeral-attribution.js', import.meta.url);
 const SRC = readFileSync(FILE, 'utf8').replace(/__VERSION__/g, 'test');
 
 const CLICK_IDS = ['gclid', 'gbraid', 'wbraid', 'msclkid', 'fbclid', 'li_fat_id', 'twclid', 'ttclid', 'rdt_cid', 'oppref'];
@@ -180,7 +180,7 @@ test('submit sends the spec payload: JSON, application/json, keepalive, to the M
   assert.equal(p.website, 'brand.com');
   assert.ok(!('fields' in p), 'no nested fields object');
   assert.ok(!('cf-turnstile-response' in p), 'captcha token excluded');
-  assert.deepEqual(Object.keys(p).slice(7), ['email', 'firstname', 'lastname', 'website', 'beacon_version', 'visits']);
+  assert.deepEqual(Object.keys(p).slice(7), ['email', 'firstname', 'lastname', 'website', 'script_version', 'visits']);
   assert.equal(p.visits.length, 2);
   assert.equal(p.visits[0].referrer, 'https://www.google.com/', 'oldest first');
   assert.match(p.form_submission_id, /^req_[0-9a-f]{32}$/);
