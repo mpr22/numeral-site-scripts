@@ -1,7 +1,7 @@
 name: numeral-attribution tests
 
-# Runs the attribution beacon's tests on pull requests and pushes to main
-# that touch the beacon. The other site scripts aren't affected.
+# Runs the attribution script's tests on pull requests and pushes to main
+# that touch it. The other site scripts aren't affected.
 on:
   pull_request:
     paths:

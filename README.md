@@ -7,7 +7,7 @@ Scripts that run on the Numeral Webflow site (numeral.com). Webflow loads them f
 | `coverage-globe.js` | Coverage | 3D coverage map. Colours each country from the VAT CMS table rows on the page. |
 | `coverage-table.js` | Coverage | Status icons and the All / Live / Coming Soon filter on the VAT table. |
 | `get-started-globe.js` | Get Started Alt | Wireframe globe with pulsing country-to-country arcs and currency pills. |
-| `numeral-attribution.js` | Every page (site-wide) | Attribution beacon: records how visitors arrive and sends that history with form submissions to Mass. See [docs/numeral-attribution.md](docs/numeral-attribution.md). |
+| `numeral-attribution.js` | Every page (site-wide) | Attribution script: records how visitors arrive and sends that history with form submissions to Mass. See [docs/numeral-attribution.md](docs/numeral-attribution.md). |
 
 The globes load Three.js and the world-atlas map from jsDelivr on their own. Nothing else needs to be on the page.
 
