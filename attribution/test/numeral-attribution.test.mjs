@@ -180,7 +180,7 @@ test('submit sends the spec payload: JSON, application/json, keepalive, to the M
   assert.equal(p.website, 'brand.com');
   assert.ok(!('fields' in p), 'no nested fields object');
   assert.ok(!('cf-turnstile-response' in p), 'captcha token excluded');
-  assert.deepEqual(Object.keys(p).slice(7), ['email', 'firstname', 'lastname', 'website', 'script_version', 'visits']);
+  assert.deepEqual(Object.keys(p).slice(7), ['email', 'firstname', 'lastname', 'website', 'visits']);
   assert.equal(p.visits.length, 2);
   assert.equal(p.visits[0].referrer, 'https://www.google.com/', 'oldest first');
   assert.match(p.form_submission_id, /^req_[0-9a-f]{32}$/);
