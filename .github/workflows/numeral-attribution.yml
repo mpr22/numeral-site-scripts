@@ -1,0 +1,38 @@
+name: numeral-attribution tests
+
+# Runs the attribution beacon's tests on pull requests and pushes to main
+# that touch the beacon. The other site scripts aren't affected.
+on:
+  pull_request:
+    paths:
+      - numeral-attribution.js
+      - test/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/numeral-attribution.yml
+  push:
+    branches: [main]
+    paths:
+      - numeral-attribution.js
+      - test/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/numeral-attribution.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tests against the source
+        run: npm test
+      - name: Tests against a minified copy (jsDelivr serves it minified)
+        run: npm run test:min
