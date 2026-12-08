@@ -1,26 +1,24 @@
 name: numeral-attribution tests
 
 # Runs the attribution script's tests on pull requests and pushes to main
-# that touch it. The other site scripts aren't affected.
+# that touch attribution/. The other site scripts aren't affected.
 on:
   pull_request:
     paths:
-      - numeral-attribution.js
-      - test/**
-      - package.json
-      - package-lock.json
+      - attribution/**
       - .github/workflows/numeral-attribution.yml
   push:
     branches: [main]
     paths:
-      - numeral-attribution.js
-      - test/**
-      - package.json
-      - package-lock.json
+      - attribution/**
       - .github/workflows/numeral-attribution.yml
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: attribution
 
 jobs:
   test:
@@ -31,6 +29,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: attribution/package-lock.json
       - run: npm ci
       - name: Tests against the source
         run: npm test
