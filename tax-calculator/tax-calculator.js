@@ -197,7 +197,7 @@
       return d3.geoOrthographic()
         .rotate([-c[0], -c[1]])
         .scale(scale)
-        .translate([W / 2, H / 2])
+        .translate([W / 2, H / 2 + offsetY])
         .clipAngle(90)
         .clipExtent([[-4, -4], [W + 4, H + 4]])
         .precision(0.4);
@@ -281,7 +281,7 @@
       if (stateMesh) { ctx.beginPath(); path(stateMesh); ctx.stroke(); }
 
       // a little limb shading and a rim so it reads as a globe once zoomed out
-      const cx = W / 2, cy = H / 2;
+      const cx = W / 2, cy = H / 2 + offsetY;
       if (k < Math.hypot(W, H)) {
         const g = ctx.createRadialGradient(cx, cy, k * 0.55, cx, cy, k);
         g.addColorStop(0, 'rgba(71, 85, 105, 0)');
@@ -310,50 +310,77 @@
     // -------------------------------------------------------------------------
     // Camera moves
     // -------------------------------------------------------------------------
-    // Intro: starts as a small whole globe turned away from the U.S., then spins and zooms in together.
-    // The spin decelerates from the start (ease-out) while the zoom eases in and out on a log scale,
-    // so both land on the U.S. at the same moment with no overshoot.
-    const INTRO = { ms: 2400, turn: 200, tilt: 14, size: 0.36, fade: 0.2 };
-    let intro = null;
+    // Intro in two stages.
+    // 1. Spin-in, copied from the Coverage globe (coverage/coverage-globe.js) with the same numbers:
+    //    the globe rises from 0.6× the frame height below and scales up from 0.75 (easeOutCubic) while
+    //    1.25 extra turns unwind (easeOutQuart), fading in over the first 30%, 2.8s in all. It lands at
+    //    the Coverage default: radius 0.62 × 1.3 of the frame height, top 6% from the top edge, tilted
+    //    0.4 rad toward the viewer, facing the U.S.
+    // 2. After a short beat, it zooms from there down onto the U.S. (easeInOutCubic, log-scale zoom).
+    const COVERAGE = { radius: 0.62 * 1.3, topMargin: 0.06, pitchDeg: 0.4 * 180 / Math.PI };
+    const INTRO = { spinMs: 2800, holdMs: 250, zoomMs: 1500, turns: 1.25, rise: 0.6, scale: 0.75, fade: 0.3 };
+    let intro = null, offsetY = 0;
+    // Coverage's resting layout for a globe of radius r: top-anchored while it's taller than the frame
+    const coverageOffset = r => Math.max(H / 2, COVERAGE.topMargin * H + r) - H / 2;
+
     function introStart(home) {
-      intro = {
-        home,
-        c0: [home.center[0] + INTRO.turn, home.center[1] - INTRO.tilt],
-        k0: INTRO.size * Math.min(W, H),
-      };
-      center = intro.c0.slice();
-      k = intro.k0;
+      intro = { home, lon: home.center[0], rest: COVERAGE.radius * H };
+      center = [intro.lon + INTRO.turns * 360, COVERAGE.pitchDeg];
+      k = INTRO.scale * intro.rest;
+      offsetY = coverageOffset(k) + INTRO.rise * H;
       canvas.style.opacity = '0';
       canvas.style.pointerEvents = 'none';
     }
     function endIntro() {
       if (!intro) return;
       intro = null;
+      offsetY = 0;
       canvas.style.opacity = '';
       canvas.style.pointerEvents = '';
     }
     function playIntro(home) {
       if (!intro) return;
-      const { c0, k0 } = intro;
-      const outCubic = t => 1 - Math.pow(1 - t, 3);
+      const { lon, rest } = intro;
+      const start = [lon, COVERAGE.pitchDeg];
+      const interp = d3.geoInterpolate(start, home.center);
+      const la = Math.log(rest), lb = Math.log(home.k), oy0 = coverageOffset(rest);
       const inOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-      const la = Math.log(k0), lb = Math.log(home.k);
       const t0 = performance.now();
       const step = now => {
         if (!intro) return;
-        const t = Math.min(1, (now - t0) / INTRO.ms);
-        const r = outCubic(t), z = inOutCubic(t);
-        center = [c0[0] + (home.center[0] - c0[0]) * r, c0[1] + (home.center[1] - c0[1]) * r];
-        k = Math.exp(la + (lb - la) * z);
-        canvas.style.opacity = String(Math.min(1, t / INTRO.fade));
+        const ms = now - t0;
+        if (ms < INTRO.spinMs) {
+          // stage 1: Coverage spin-in
+          const p = ms / INTRO.spinMs;
+          const rise = 1 - Math.pow(1 - p, 3); // easeOutCubic: the rise stays readable
+          const turn = 1 - Math.pow(1 - p, 4); // easeOutQuart: spins fast, then a long gentle settle
+          center = [lon + INTRO.turns * 360 * (1 - turn), COVERAGE.pitchDeg];
+          k = rest * (INTRO.scale + (1 - INTRO.scale) * rise);
+          offsetY = coverageOffset(k) + INTRO.rise * H * (1 - rise);
+          canvas.style.opacity = String(Math.min(1, p / INTRO.fade));
+        } else if (ms < INTRO.spinMs + INTRO.holdMs) {
+          // the beat at the Coverage default size
+          center = start; k = rest; offsetY = oy0;
+          canvas.style.opacity = '';
+        } else {
+          // stage 2: zoom down onto the U.S.
+          const p = Math.min(1, (ms - INTRO.spinMs - INTRO.holdMs) / INTRO.zoomMs);
+          const e = inOutCubic(p);
+          center = interp(e);
+          k = Math.exp(la + (lb - la) * e);
+          offsetY = oy0 * (1 - e);
+          if (p >= 1) {
+            anim = 0;
+            center = home.center.slice(); k = home.k;
+            endIntro();
+            moving = false;
+            requestDraw();
+            return;
+          }
+        }
         moving = true;
         draw();
-        if (t < 1) { anim = requestAnimationFrame(step); return; }
-        anim = 0;
-        center = home.center.slice(); k = home.k;
-        endIntro();
-        moving = false;
-        requestDraw();
+        anim = requestAnimationFrame(step);
       };
       anim = requestAnimationFrame(step);
     }
