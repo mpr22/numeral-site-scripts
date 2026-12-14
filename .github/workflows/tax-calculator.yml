@@ -1,0 +1,46 @@
+name: tax calculator
+on:
+  pull_request:
+    paths: ['tax-calculator/**', '.github/workflows/tax-calculator.yml']
+  push:
+    branches: [main]
+    paths: ['tax-calculator/**', '.github/workflows/tax-calculator.yml']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tax-calculator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test
+
+  deploy-worker:
+    # Only from main, only when the Worker itself changed, only after tests pass.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Did the Worker change?
+        id: changed
+        run: |
+          if git diff --quiet HEAD~1 HEAD -- tax-calculator/worker; then echo "worker=false" >> "$GITHUB_OUTPUT"; else echo "worker=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Deploy to Cloudflare
+        if: steps.changed.outputs.worker == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          workingDirectory: tax-calculator/worker
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Copies the key from GitHub's encrypted secrets into the Worker's encrypted secrets.
+          secrets: |
+            NUMERAL_API_KEY
+        env:
+          NUMERAL_API_KEY: ${{ secrets.NUMERAL_API_KEY }}

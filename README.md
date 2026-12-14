@@ -1,10 +1,11 @@
 # numeral-site-scripts
 
-Scripts that run in visitors' browsers on numeral.com. Webflow loads them from jsDelivr, so this repo has to stay public (jsDelivr can only serve public repos).
+Scripts that run in visitors' browsers on numeral.com, plus the small Cloudflare Worker behind the sales tax calculator. Webflow loads them from jsDelivr, so this repo has to stay public (jsDelivr can only serve public repos).
 
 | Folder | Where it runs | What it does |
 |---|---|---|
 | [`coverage/`](coverage/) | Coverage page | `coverage-globe.js`: 3D coverage map coloured from the VAT CMS table. `coverage-table.js`: status icons and the All / Live / Coming Soon filter. |
+| [`tax-calculator/`](tax-calculator/) | Sales tax calculator page | `tax-calculator.js`: state view, ZIP lookup, results card and US map. `worker/`: Cloudflare Worker that holds the Numeral API key and calls the Tax Engine. |
 | [`attribution/`](attribution/) | Every page (Head code) | `numeral-attribution.js`: records how visitors arrive and sends that history with form submissions to Mass. Has its own tests. |
 
 ## How Webflow loads them

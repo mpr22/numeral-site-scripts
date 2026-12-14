@@ -1,0 +1,21 @@
+name = "numeral-tax-calculator"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Sites allowed to call the Worker (comma-separated, exact origins).
+# numeral-hq.webflow.io is the Webflow staging domain, for testing before launch.
+[vars]
+ALLOWED_ORIGINS = "https://www.numeral.com,https://numeral.com,https://www.numeralhq.com,https://numeralhq.com,https://numeral-hq.webflow.io"
+
+# 20 lookups per minute per visitor IP, per Cloudflare location.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+# The API key is NOT set here. It is an encrypted Worker secret:
+#   npx wrangler secret put NUMERAL_API_KEY
+# or pushed by the GitHub Action from the repo's encrypted secrets.
