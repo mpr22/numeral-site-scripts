@@ -4,7 +4,7 @@ The calculator on numeral.com/sales-tax-calculator. Two parts:
 
 | Part | Runs on | What it does |
 |---|---|---|
-| `tax-calculator.js` | Visitors' browsers, loaded from jsDelivr | Wires up the Webflow markup: state view, ZIP lookup, results card, US map |
+| `tax-calculator.js` | Visitors' browsers, loaded from jsDelivr | Wires up the Webflow markup: state view, ZIP lookup, results card, field errors, U.S. globe |
 | `worker/` | Cloudflare Workers | Holds the Numeral API key and calls the Tax Engine for ZIP lookups |
 
 ```
@@ -26,7 +26,7 @@ One script tag in the page's custom code, before `</body>`, pinned to a release 
 | Section | Built from | Hooks |
 |---|---|---|
 | Hero | Solutions template hero | none |
-| Calculator | New section; fields use the Coverage form classes (`coverage-form_field is-flush`, `coverage-form_label`, `coverage-form_input`, `coverage-form_select`), the CTA uses `button`, and the ZIP submit is the **Arrow Button** component | `[data-taxcalc="root"]` (set `data-endpoint` to the Worker URL), `form`, `amount`, `state`, `zip`, `error`, `rate-label`, `rate`, `price`, `tax`, `total`, `.arrow-button` |
+| Calculator | New section; fields use the Coverage form classes (`coverage-form_field is-flush`, `coverage-form_label`, `coverage-form_input`, `coverage-form_select`), the CTA uses `button`, and the ZIP submit is the **Arrow Button** component | `[data-taxcalc="root"]` (set `data-endpoint` to the Worker URL), `form`, `amount`, `state`, `zip`, `rate-label`, `rate`, `price`, `tax`, `total`, `.arrow-button` |
 | Map | Coverage page map (`coverage-map`, `coverage-map_wrapper`, `coverage-map_svg-holder is-us`, `coverage-map_tooltip`, `coverage-map-legend is-breadcrumb` / `is-hint`) | `map`, `tooltip`, `tooltip-title`, `tooltip-text`, `breadcrumb`, `hint` |
 | What determines rates | Homepage human-layer cards (`human-layer-short`) | none |
 | FAQ | Existing FAQ, centered variant (`faq-header is-centered`, `faq-items is-centered`) + **FAQ Code Embed** | none |
@@ -36,7 +36,10 @@ One script tag in the page's custom code, before `</body>`, pinned to a release 
 **Behaviour:**
 - Picking a state (dropdown or map) shows its base rate from the table. The label reads "Total tax rate" when the state has no local taxes, otherwise "State tax rate".
 - Submitting a ZIP asks the Worker. Changing the amount afterwards re-quotes, because tax isn't always linear in the amount.
-- The map loads `topojson-client` and the pre-projected `us-atlas` files from jsDelivr once it's within 600px of the viewport. States first (84 KB); counties (780 KB) on the first state selection.
+- The map is a globe in the Coverage globe's colours (orthographic, drawn on a canvas with `d3-geo`), zoomed in on the U.S. It starts on the whole globe and settles onto the U.S. when it scrolls into view. Drag to rotate, +/− or pinch to zoom, hover and click states. Picking a state flies to it and draws its county lines.
+- It loads `d3-geo`, `topojson-client`, `us-atlas` (`states-10m`, 115 KB) and `world-atlas` (`countries-110m`, then `countries-50m` in the background) from jsDelivr once it's within 600px of the viewport. Counties (`counties-10m`, 840 KB) load on the first state selection.
+- Errors appear under the field they belong to, like the /demo form: a `.form-field-error` slot (styled in the site-wide head code) is added to the field's `.coverage-form_field` wrapper, and the input gets `aria-invalid` and `has-error`. Typing in that field clears it.
+- The state dropdown's chevron comes from the site-wide footer script (it adds one to every `form .w-select`), so the select needs no extra class.
 - Zoom with the +/− buttons (same `ncg-zoom` controls as the Coverage globe). Clicking "United States" in the breadcrumb resets.
 - Respects `prefers-reduced-motion`.
 
