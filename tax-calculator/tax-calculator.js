@@ -145,7 +145,8 @@
   // ---------------------------------------------------------------------------
   const STYLE = `
     .taxcalc-globe { position: absolute; inset: 0; overflow: hidden; }
-    .taxcalc-globe canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: pan-y; transition: opacity 0.4s ease; }
+    .taxcalc-globe canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; transition: opacity 0.4s ease; }
+    .taxcalc-globe canvas.is-pannable { cursor: grab; }
     .taxcalc-globe canvas.is-over-state { cursor: pointer; }
     .taxcalc-globe canvas.is-dragging { cursor: grabbing; }
     .ncg-zoom { position: absolute; left: 1rem; top: 1rem; display: flex; flex-direction: column; gap: 0.375rem; z-index: 4; }
@@ -226,6 +227,7 @@
       if (lower48) {
         const home = frame(lower48, 0.62, 0.96);
         homeK = home.k;
+        minK = homeK;   // it's a U.S. map: zooming out stops at the whole country
         maxK = homeK * 80;
         if (!selected && !anim) center = home.center;
       }
@@ -291,6 +293,7 @@
       placeTooltip(proj);
       zoomInBtn.disabled = k >= maxK * 0.999;
       zoomOutBtn.disabled = k <= minK * 1.001;
+      canvas.classList.toggle('is-pannable', pannable());
     }
     function requestDraw() {
       if (needsDraw) return;
@@ -339,7 +342,8 @@
       anim = requestAnimationFrame(step);
     }
     function zoomBy(f) {
-      const target = { center, k: Math.min(maxK, Math.max(minK, k * f)) };
+      const nk = Math.min(maxK, Math.max(minK, k * f));
+      const target = { center: nk <= minK * 1.001 ? frame(lower48, 0.62, 0.96).center : center, k: nk };
       flyTo(target, 320);
     }
     zoomInBtn.addEventListener('click', () => zoomBy(1.6));
@@ -363,6 +367,12 @@
       }
       return null;
     }
+    // No spinning: the globe stays on the U.S. Once zoomed in, dragging pans around the country.
+    const BOUNDS = { lon: [-180, -60], lat: [15, 72] };
+    const pannable = () => k > homeK * 1.05;
+    function panTo(c) {
+      return [Math.max(BOUNDS.lon[0], Math.min(BOUNDS.lon[1], c[0])), Math.max(BOUNDS.lat[0], Math.min(BOUNDS.lat[1], c[1]))];
+    }
     function setHover(s) {
       if (s === hovered) return;
       hovered = s;
@@ -384,9 +394,9 @@
         const dx = e.clientX - lastX, dy = e.clientY - lastY;
         lastX = e.clientX; lastY = e.clientY;
         moved += Math.abs(dx) + Math.abs(dy);
-        if (moved > 4) {
+        if (moved > 4 && pannable()) {
           canvas.classList.add('is-dragging');
-          center = dragCenter(center, dx, dy, k);
+          center = panTo(dragCenter(center, dx, dy, k));
           setHover(null);
           markMoving();
           requestDraw();
@@ -415,6 +425,7 @@
       e.preventDefault();
       cancelAnimationFrame(anim); anim = 0;
       k = Math.min(maxK, Math.max(minK, k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))));
+      if (k <= minK * 1.001) center = frame(lower48, 0.62, 0.96).center; // fully out = back to the U.S. view
       markMoving();
       requestDraw();
     }, { passive: false });
@@ -493,15 +504,15 @@
       layout();
       new ResizeObserver(() => { if (layout()) requestDraw(); }).observe(host);
 
-      // Intro: start on the whole globe, then settle onto the U.S.
+      // Intro: fade in and settle onto the U.S. (no spinning)
       const home = { center: frame(lower48, 0.62, 0.96).center, k: homeK };
       if (!selected && !reduceMotion) {
-        center = [home.center[0] + 55, home.center[1] - 12];
-        k = minK * 1.05;
+        center = home.center;
+        k = homeK * 0.92;
         canvas.style.opacity = '0';
         draw();
         // play it when the map is actually on screen (it loads ~600px early)
-        const play = () => { canvas.style.opacity = ''; if (!selected) flyTo(home, 1800); };
+        const play = () => { canvas.style.opacity = ''; if (!selected) flyTo(home, 1100); };
         if (!('IntersectionObserver' in window)) play();
         else {
           const io = new IntersectionObserver(([entry]) => {
