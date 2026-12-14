@@ -9,15 +9,15 @@ const SRC = readFileSync(new URL('../tax-calculator.js', import.meta.url), 'utf8
 const HTML = ({ endpoint = '' } = {}) => `
 <section data-taxcalc="root" data-endpoint="${endpoint}">
   <div class="w-form"><form data-taxcalc="form">
-    <input data-taxcalc="amount" placeholder="$100.00">
-    <select data-taxcalc="state"><option value="">Select a state</option>
+    <div class="coverage-form_field" id="f-amount"><label>Amount</label><input data-taxcalc="amount" placeholder="$100.00"></div>
+    <div class="coverage-form_field" id="f-state"><label>State</label><div class="form-select-wrapper"><select class="w-select" data-taxcalc="state"><option value="">Select a state</option>
       <option value="MI" data-rate="6" data-local="none">Michigan</option>
       <option value="CA" data-rate="7.25" data-local="varies">California</option>
-      <option value="OR" data-rate="0" data-local="none">Oregon</option></select>
-    <input data-taxcalc="zip"><div class="arrow-button is-field" role="button" tabindex="0" data-taxcalc="submit"></div>
-    <div data-taxcalc="error"></div>
+      <option value="OR" data-rate="0" data-local="none">Oregon</option></select></div></div>
+    <div class="coverage-form_field" id="f-zip"><label>Zip code</label><div class="tax-calculator_zip-row">
+      <input data-taxcalc="zip"><div class="arrow-button is-field" role="button" tabindex="0" data-taxcalc="submit"></div></div></div>
   </form></div>
-  <div class="taxcalc-results">
+  <div class="tax-calculator_results">
     <div data-taxcalc="rate-label">Total tax rate</div><div data-taxcalc="rate">–</div>
     <div data-taxcalc="price">–</div><div data-taxcalc="tax">–</div><div data-taxcalc="total">–</div>
   </div>
@@ -42,6 +42,8 @@ async function load(opts = {}) {
 }
 const q = (w, n) => w.document.querySelector(`[data-taxcalc="${n}"]`);
 const text = (w, n) => q(w, n).textContent;
+const fieldError = (w, field) => { const el = w.document.querySelector(`#f-${field} .form-field-error`); return el ? el.textContent : null; };
+const errorCount = (w) => w.document.querySelectorAll('.form-field-error').length;
 const tick = () => new Promise(r => setTimeout(r, 20));
 const submit = (w) => q(w, 'form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
 function pickState(w, code) { q(w, 'state').value = code; q(w, 'state').dispatchEvent(new w.Event('change', { bubbles: true })); }
@@ -64,11 +66,15 @@ test('helpers', async () => {
   assert.equal(h.zipSummary({ totalRate: 0.06, stateRate: 0.06, localRate: 0 }), '6% combined rate · State 6% · Local 0%');
   assert.match(h.errorMessage(422, 'ZIP_STATE_MISMATCH', 'Michigan'), /isn't in Michigan/);
   assert.match(h.errorMessage(429), /Too many/);
-  const v = h.fitBox([0, 0, 100, 100], 2, 0);
-  assert.deepEqual(Array.from(v), [-50, 0, 200, 100]);
-  const p = h.geomToPath({ type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 5], [0, 0]]] });
-  assert.equal(p.d, 'M0.0 0.0L10.0 0.0L10.0 5.0L0.0 0.0Z');
-  assert.deepEqual(Array.from(p.bbox), [0, 0, 10, 5]);
+  assert.equal(h.fitScale([[0, 0], [2, 1]], 1000, 400, 0.5, 1), 250, 'width-limited');
+  assert.equal(h.fitScale([[0, 0], [1, 1]], 1000, 400, 0.5, 0.5), 200, 'height-limited');
+  assert.equal(h.fitScale([[0, 0], [0, 0]], 1000, 400, 1, 1), null);
+  const c = h.dragCenter([-96, 38], 100, 0, 180 / Math.PI * 10);
+  assert.ok(Math.abs(c[0] - -106) < 1e-9 && c[1] === 38, 'dragging right turns the globe west');
+  assert.deepEqual(Array.from(h.dragCenter([179, 88], -100, 1000, 180 / Math.PI)), [-81, 89], 'wraps longitude, clamps latitude');
+  assert.equal(h.errorField('Enter an amount, like 100 or 49.99.'), 'amount');
+  assert.equal(h.errorField('Select a state.'), 'state');
+  assert.equal(h.errorField('Enter a 5-digit ZIP code.'), 'zip');
 });
 
 test('picking a state shows its base rate from the page table', async () => {
@@ -111,22 +117,25 @@ test('Worker errors become readable messages', async () => {
   q(w, 'zip').value = '90210';
   submit(w);
   await tick();
-  assert.equal(text(w, 'error'), "That ZIP code isn't in Michigan.");
+  assert.equal(fieldError(w, 'zip'), "That ZIP code isn't in Michigan.");
+  assert.equal(q(w, 'zip').getAttribute('aria-invalid'), 'true');
 });
 
 test('input checks run before any request', async () => {
   const w = await load({ endpoint: 'https://calc.example' });
   q(w, 'zip').value = '48226';
   submit(w); await tick();
-  assert.equal(text(w, 'error'), 'Select a state.');
+  assert.equal(fieldError(w, 'state'), 'Select a state.');
   pickState(w, 'MI');
   q(w, 'zip').value = '482';
   submit(w); await tick();
-  assert.equal(text(w, 'error'), 'Enter a 5-digit ZIP code.');
+  assert.equal(fieldError(w, 'zip'), 'Enter a 5-digit ZIP code.');
+  assert.equal(fieldError(w, 'state'), null, 'only one error at a time');
   q(w, 'zip').value = '48226';
   q(w, 'amount').value = 'lots';
   submit(w); await tick();
-  assert.match(text(w, 'error'), /Enter an amount/);
+  assert.match(fieldError(w, 'amount'), /Enter an amount/);
+  assert.equal(errorCount(w), 1);
   assert.equal(w.__calls.length, 0);
 });
 
@@ -135,7 +144,7 @@ test('without an endpoint the page says ZIP lookups are not connected', async ()
   pickState(w, 'MI');
   q(w, 'zip').value = '48226';
   submit(w); await tick();
-  assert.match(text(w, 'error'), /aren’t connected yet/);
+  assert.match(fieldError(w, 'zip'), /aren’t connected yet/);
 });
 
 test('ZIP field keeps digits only', async () => {
@@ -171,11 +180,21 @@ test('Enter in the ZIP field and on the arrow runs the lookup', async () => {
   assert.equal(w.__calls.length, 2);
 });
 
-test('the error line only shows when there is an error', async () => {
+test('errors sit under their field, like the /demo form, and clear when that field changes', async () => {
   const w = await load();
+  assert.equal(errorCount(w), 0);
   q(w, 'zip').value = '48226';
   submit(w); await tick();
-  assert.equal(q(w, 'error').style.display, 'block');
+  const slot = w.document.querySelector('#f-state .form-field-error');
+  assert.ok(slot, 'error is inside the state field wrapper');
+  assert.equal(slot.getAttribute('role'), 'alert');
+  assert.ok(w.document.querySelector('#f-state').classList.contains('has-error'));
   pickState(w, 'MI');
-  assert.equal(q(w, 'error').style.display, 'none');
+  assert.equal(errorCount(w), 0);
+  assert.equal(q(w, 'state').hasAttribute('aria-invalid'), false);
+  q(w, 'zip').value = '1';
+  submit(w); await tick();
+  assert.equal(errorCount(w), 1);
+  q(w, 'zip').dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert.equal(errorCount(w), 0, 'typing in the field clears its error');
 });
