@@ -315,10 +315,11 @@
     // the frame height below and scales up from 0.75 (easeOutCubic) while 1.25 extra turns unwind
     // (easeOutQuart), fading in over the first 30%, 2.8s. Its resting pose is the Coverage default:
     // radius 0.62 × 1.3 of the frame height, top 6% from the top edge, tilted 0.4 rad toward the viewer.
-    // The zoom starts partway through (zoomAt) and blends from wherever the spin-in is at that moment
-    // to the U.S. view (easeInOutCubic, log-scale zoom), so spin and zoom finish as one motion.
+    // The turning runs on the same clock as the whole intro (easeOutCubic over ms), and the zoom starts
+    // partway through (zoomAt) and blends from wherever the spin-in is to the U.S. view (easeInOutCubic,
+    // log-scale zoom). Both keep moving right up to the end and come to rest together.
     const COVERAGE = { radius: 0.62 * 1.3, topMargin: 0.06, pitchDeg: 0.4 * 180 / Math.PI };
-    const INTRO = { spinMs: 2800, zoomAt: 1300, zoomMs: 2000, turns: 1.25, rise: 0.6, scale: 0.75, fade: 0.3 };
+    const INTRO = { ms: 3400, spinMs: 2800, zoomAt: 900, turns: 1.25, rise: 0.6, scale: 0.75, fade: 0.3 };
     let intro = null, offsetY = 0;
     // Coverage's resting layout for a globe of radius r: top-anchored while it's taller than the frame
     const coverageOffset = r => Math.max(H / 2, COVERAGE.topMargin * H + r) - H / 2;
@@ -342,8 +343,9 @@
     function spinPose(ms) {
       const { lon, rest } = intro;
       const p = Math.min(1, ms / INTRO.spinMs);
+      const q = Math.min(1, ms / INTRO.ms);
       const rise = 1 - Math.pow(1 - p, 3); // easeOutCubic: the rise stays readable
-      const turn = 1 - Math.pow(1 - p, 4); // easeOutQuart: spins fast, then a long gentle settle
+      const turn = 1 - Math.pow(1 - q, 3); // spins fast, and keeps turning until the very end
       const r = rest * (INTRO.scale + (1 - INTRO.scale) * rise);
       return {
         center: [lon + INTRO.turns * 360 * (1 - turn), COVERAGE.pitchDeg],
@@ -355,13 +357,13 @@
     function playIntro(home) {
       if (!intro) return;
       const inOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-      const total = INTRO.zoomAt + INTRO.zoomMs;
+      const total = INTRO.ms, zoomMs = INTRO.ms - INTRO.zoomAt;
       const t0 = performance.now();
       const step = now => {
         if (!intro) return;
         const ms = Math.min(total, now - t0);
         const pose = spinPose(ms);
-        const e = inOutCubic(Math.max(0, Math.min(1, (ms - INTRO.zoomAt) / INTRO.zoomMs)));
+        const e = inOutCubic(Math.max(0, Math.min(1, (ms - INTRO.zoomAt) / zoomMs)));
         center = e ? d3.geoInterpolate(pose.center, home.center)(e) : pose.center;
         k = Math.exp(Math.log(pose.k) + (Math.log(home.k) - Math.log(pose.k)) * e);
         offsetY = pose.offsetY * (1 - e);
