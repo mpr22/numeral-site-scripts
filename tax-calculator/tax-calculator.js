@@ -310,9 +310,58 @@
     // -------------------------------------------------------------------------
     // Camera moves
     // -------------------------------------------------------------------------
+    // Intro: starts as a small whole globe turned away from the U.S., then spins and zooms in together.
+    // The spin decelerates from the start (ease-out) while the zoom eases in and out on a log scale,
+    // so both land on the U.S. at the same moment with no overshoot.
+    const INTRO = { ms: 2400, turn: 200, tilt: 14, size: 0.36, fade: 0.2 };
+    let intro = null;
+    function introStart(home) {
+      intro = {
+        home,
+        c0: [home.center[0] + INTRO.turn, home.center[1] - INTRO.tilt],
+        k0: INTRO.size * Math.min(W, H),
+      };
+      center = intro.c0.slice();
+      k = intro.k0;
+      canvas.style.opacity = '0';
+      canvas.style.pointerEvents = 'none';
+    }
+    function endIntro() {
+      if (!intro) return;
+      intro = null;
+      canvas.style.opacity = '';
+      canvas.style.pointerEvents = '';
+    }
+    function playIntro(home) {
+      if (!intro) return;
+      const { c0, k0 } = intro;
+      const outCubic = t => 1 - Math.pow(1 - t, 3);
+      const inOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+      const la = Math.log(k0), lb = Math.log(home.k);
+      const t0 = performance.now();
+      const step = now => {
+        if (!intro) return;
+        const t = Math.min(1, (now - t0) / INTRO.ms);
+        const r = outCubic(t), z = inOutCubic(t);
+        center = [c0[0] + (home.center[0] - c0[0]) * r, c0[1] + (home.center[1] - c0[1]) * r];
+        k = Math.exp(la + (lb - la) * z);
+        canvas.style.opacity = String(Math.min(1, t / INTRO.fade));
+        moving = true;
+        draw();
+        if (t < 1) { anim = requestAnimationFrame(step); return; }
+        anim = 0;
+        center = home.center.slice(); k = home.k;
+        endIntro();
+        moving = false;
+        requestDraw();
+      };
+      anim = requestAnimationFrame(step);
+    }
+
     function flyTo(target, ms = 950) {
       cancelAnimationFrame(anim);
       anim = 0;
+      endIntro(); // anything else (zoom buttons, picking a state) takes over from the intro
       if (reduceMotion || !W) {
         center = target.center; k = target.k;
         requestDraw();
@@ -504,15 +553,13 @@
       layout();
       new ResizeObserver(() => { if (layout()) requestDraw(); }).observe(host);
 
-      // Intro: fade in and settle onto the U.S. (no spinning)
+      // Intro: the whole globe spins in and zooms down onto the U.S. in one motion
       const home = { center: frame(lower48, 0.62, 0.96).center, k: homeK };
       if (!selected && !reduceMotion) {
-        center = home.center;
-        k = homeK * 0.92;
-        canvas.style.opacity = '0';
+        introStart(home);
         draw();
         // play it when the map is actually on screen (it loads ~600px early)
-        const play = () => { canvas.style.opacity = ''; if (!selected) flyTo(home, 1100); };
+        const play = () => { if (!selected) playIntro(home); };
         if (!('IntersectionObserver' in window)) play();
         else {
           const io = new IntersectionObserver(([entry]) => {
@@ -539,7 +586,6 @@
         selected = s;
         counties = null;
         if (!d3 || !W) return;
-        canvas.style.opacity = ''; // in case the intro hasn't played yet
         if (!s) { hideTooltip(); flyTo({ center: frame(lower48, 0.62, 0.96).center, k: homeK }); return; }
         // Alaska and Hawaii are far apart from their own islands' extremes; frame them a bit looser
         const fit = s.code === 'AK' ? frame(s.feature, 0.5, 0.7) : frame(s.feature, 0.55, 0.62);
