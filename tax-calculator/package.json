@@ -1,0 +1,11 @@
+{
+  "name": "numeral-tax-calculator",
+  "private": true,
+  "description": "Dev tooling for the sales tax calculator page script and its Worker (tests only). Nothing here is shipped.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs && node worker/test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.0"
+  }
+}

@@ -1,0 +1,181 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+
+const SRC = readFileSync(new URL('../tax-calculator.js', import.meta.url), 'utf8');
+
+// Same shape as the Webflow page (only the parts the script reads).
+const HTML = ({ endpoint = '' } = {}) => `
+<section data-taxcalc="root" data-endpoint="${endpoint}">
+  <div class="w-form"><form data-taxcalc="form">
+    <input data-taxcalc="amount" placeholder="$100.00">
+    <select data-taxcalc="state"><option value="">Select a state</option>
+      <option value="MI" data-rate="6" data-local="none">Michigan</option>
+      <option value="CA" data-rate="7.25" data-local="varies">California</option>
+      <option value="OR" data-rate="0" data-local="none">Oregon</option></select>
+    <input data-taxcalc="zip"><div class="arrow-button is-field" role="button" tabindex="0" data-taxcalc="submit"></div>
+    <div data-taxcalc="error"></div>
+  </form></div>
+  <div class="taxcalc-results">
+    <div data-taxcalc="rate-label">Total tax rate</div><div data-taxcalc="rate">–</div>
+    <div data-taxcalc="price">–</div><div data-taxcalc="tax">–</div><div data-taxcalc="total">–</div>
+  </div>
+</section>
+<section class="coverage-map"><div class="coverage-map_wrapper">
+  <div class="coverage-map_svg-holder" data-taxcalc="map"></div>
+  <div class="coverage-map_tooltip" data-taxcalc="tooltip"><div data-taxcalc="tooltip-title"></div><div data-taxcalc="tooltip-text"></div></div>
+  <div data-taxcalc="breadcrumb">United States</div><div><div data-taxcalc="hint"></div></div>
+</div></section>`;
+
+async function load(opts = {}) {
+  const dom = new JSDOM(`<!doctype html><body>${HTML(opts)}</body>`, { url: 'https://www.numeral.com/sales-tax-calculator', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w = dom.window;
+  w.console.warn = () => {};
+  w.__calls = [];
+  w.__webflowSubmits = 0;
+  w.document.addEventListener('submit', () => { w.__webflowSubmits++; }); // stands in for Webflow's form handler
+  w.fetch = opts.fetchImpl || ((url) => { if (!String(url).includes('cdn.jsdelivr.net')) w.__calls.push(url); return Promise.resolve({ ok: true, status: 200, json: async () => opts.reply || {} }); });
+  w.eval(SRC);
+  if (w.document.readyState === 'loading') await new Promise(r => w.document.addEventListener('DOMContentLoaded', r));
+  return w;
+}
+const q = (w, n) => w.document.querySelector(`[data-taxcalc="${n}"]`);
+const text = (w, n) => q(w, n).textContent;
+const tick = () => new Promise(r => setTimeout(r, 20));
+const submit = (w) => q(w, 'form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+function pickState(w, code) { q(w, 'state').value = code; q(w, 'state').dispatchEvent(new w.Event('change', { bubbles: true })); }
+
+test('helpers', async () => {
+  const { NumeralTaxCalc: h } = await load();
+  assert.equal(h.parseAmount(''), 10000);
+  assert.equal(h.parseAmount('$1,234.5'), 123450);
+  assert.equal(h.parseAmount('49.99'), 4999);
+  assert.equal(h.parseAmount('abc'), null);
+  assert.equal(h.parseAmount('-5'), null);
+  assert.equal(h.parseAmount('1.234'), null);
+  assert.equal(h.formatRate(0.06), '6%');
+  assert.equal(h.formatRate(0.06875), '6.875%');
+  assert.equal(h.formatRate(0.0725), '7.25%');
+  assert.equal(h.formatMoney(10600), '$106.00');
+  assert.equal(h.stateSummary({ rate: 0.06, local: 'none' }), '6% state rate · No local sales tax');
+  assert.equal(h.stateSummary({ rate: 0.0725, local: 'varies' }), '7.25% state rate · Local rates vary');
+  assert.equal(h.stateSummary({ rate: 0, local: 'none' }), 'No sales tax');
+  assert.equal(h.zipSummary({ totalRate: 0.06, stateRate: 0.06, localRate: 0 }), '6% combined rate · State 6% · Local 0%');
+  assert.match(h.errorMessage(422, 'ZIP_STATE_MISMATCH', 'Michigan'), /isn't in Michigan/);
+  assert.match(h.errorMessage(429), /Too many/);
+  const v = h.fitBox([0, 0, 100, 100], 2, 0);
+  assert.deepEqual(Array.from(v), [-50, 0, 200, 100]);
+  const p = h.geomToPath({ type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 5], [0, 0]]] });
+  assert.equal(p.d, 'M0.0 0.0L10.0 0.0L10.0 5.0L0.0 0.0Z');
+  assert.deepEqual(Array.from(p.bbox), [0, 0, 10, 5]);
+});
+
+test('picking a state shows its base rate from the page table', async () => {
+  const w = await load();
+  pickState(w, 'MI');
+  assert.equal(text(w, 'rate'), '6%');
+  assert.equal(text(w, 'price'), '$100.00');
+  assert.equal(text(w, 'tax'), '$6.00');
+  assert.equal(text(w, 'total'), '$106.00');
+  assert.equal(text(w, 'rate-label'), 'Total tax rate');
+  assert.match(text(w, 'breadcrumb'), /United States›Michigan/);
+  pickState(w, 'CA');
+  assert.equal(text(w, 'rate'), '7.25%');
+  assert.equal(text(w, 'rate-label'), 'State tax rate', 'CA has local taxes, so the label says state rate');
+});
+
+test('amount is used for the state view', async () => {
+  const w = await load();
+  q(w, 'amount').value = '$250';
+  pickState(w, 'MI');
+  assert.equal(text(w, 'tax'), '$15.00');
+});
+
+test('ZIP lookup calls the Worker and fills the card; Webflow handler never runs', async () => {
+  const w = await load({ endpoint: 'https://calc.example/', reply: { amount: 10000, taxAmount: 600, total: 10600, totalRate: 0.06, stateRate: 0.06, localRate: 0, city: 'Detroit' } });
+  pickState(w, 'MI');
+  q(w, 'zip').value = '48226';
+  submit(w);
+  await tick();
+  assert.deepEqual(Array.from(w.__calls), ['https://calc.example/tax-rate?state=MI&zip=48226&amount=10000']);
+  assert.equal(text(w, 'rate'), '6%');
+  assert.equal(text(w, 'total'), '$106.00');
+  assert.match(text(w, 'breadcrumb'), /48226/);
+  assert.equal(w.__webflowSubmits, 0);
+});
+
+test('Worker errors become readable messages', async () => {
+  const w = await load({ endpoint: 'https://calc.example', fetchImpl: () => Promise.resolve({ ok: false, status: 422, json: async () => ({ error: 'calculation_failed', code: 'ZIP_STATE_MISMATCH' }) }) });
+  pickState(w, 'MI');
+  q(w, 'zip').value = '90210';
+  submit(w);
+  await tick();
+  assert.equal(text(w, 'error'), "That ZIP code isn't in Michigan.");
+});
+
+test('input checks run before any request', async () => {
+  const w = await load({ endpoint: 'https://calc.example' });
+  q(w, 'zip').value = '48226';
+  submit(w); await tick();
+  assert.equal(text(w, 'error'), 'Select a state.');
+  pickState(w, 'MI');
+  q(w, 'zip').value = '482';
+  submit(w); await tick();
+  assert.equal(text(w, 'error'), 'Enter a 5-digit ZIP code.');
+  q(w, 'zip').value = '48226';
+  q(w, 'amount').value = 'lots';
+  submit(w); await tick();
+  assert.match(text(w, 'error'), /Enter an amount/);
+  assert.equal(w.__calls.length, 0);
+});
+
+test('without an endpoint the page says ZIP lookups are not connected', async () => {
+  const w = await load();
+  pickState(w, 'MI');
+  q(w, 'zip').value = '48226';
+  submit(w); await tick();
+  assert.match(text(w, 'error'), /aren’t connected yet/);
+});
+
+test('ZIP field keeps digits only', async () => {
+  const w = await load();
+  q(w, 'zip').value = '48a2-26999';
+  q(w, 'zip').dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert.equal(q(w, 'zip').value, '48226');
+});
+
+test('the Arrow Button component submits the lookup', async () => {
+  const w = await load({ endpoint: 'https://calc.example', reply: { amount: 10000, taxAmount: 600, totalRate: 0.06, stateRate: 0.06, localRate: 0 } });
+  pickState(w, 'MI');
+  q(w, 'zip').value = '48226';
+  q(w, 'submit').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await tick();
+  assert.equal(w.__calls.length, 1);
+  assert.equal(text(w, 'total'), '$106.00');
+});
+
+test('the Coverage tooltip starts hidden', async () => {
+  const w = await load();
+  assert.equal(q(w, 'tooltip').style.display, 'none');
+});
+
+test('Enter in the ZIP field and on the arrow runs the lookup', async () => {
+  const w = await load({ endpoint: 'https://calc.example', reply: { amount: 10000, taxAmount: 600, totalRate: 0.06, stateRate: 0.06, localRate: 0 } });
+  pickState(w, 'MI');
+  q(w, 'zip').value = '48226';
+  q(w, 'zip').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  await tick();
+  q(w, 'submit').dispatchEvent(new w.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  await tick();
+  assert.equal(w.__calls.length, 2);
+});
+
+test('the error line only shows when there is an error', async () => {
+  const w = await load();
+  q(w, 'zip').value = '48226';
+  submit(w); await tick();
+  assert.equal(q(w, 'error').style.display, 'block');
+  pickState(w, 'MI');
+  assert.equal(q(w, 'error').style.display, 'none');
+});
