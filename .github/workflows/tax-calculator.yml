@@ -46,8 +46,15 @@ jobs:
           wranglerVersion: "4.173.1"
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Copies the key from GitHub's encrypted secrets into the Worker's encrypted secrets.
-          secrets: |
-            NUMERAL_API_KEY
+      # Copy the key from GitHub's encrypted secrets into the Worker's encrypted
+      # secrets AFTER the deploy. (The action's own "secrets:" input runs first and
+      # Wrangler refuses to edit secrets while the newest version isn't deployed.)
+      # The value goes in on stdin and GitHub masks it in the log.
+      - name: Update the Worker secret
+        if: steps.changed.outputs.worker == 'true'
+        working-directory: tax-calculator/worker
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           NUMERAL_API_KEY: ${{ secrets.NUMERAL_API_KEY }}
+        run: printf '%s' "$NUMERAL_API_KEY" | npx --yes wrangler@4.173.1 secret put NUMERAL_API_KEY

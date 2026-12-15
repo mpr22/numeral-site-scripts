@@ -8,14 +8,10 @@ compatibility_date = "2026-12-01"
 [vars]
 ALLOWED_ORIGINS = "https://www.numeral.com,https://numeral.com,https://www.numeralhq.com,https://numeralhq.com,https://numeral-hq.webflow.io,https://numeral-hq.canvas.webflow.com"
 
-# 20 lookups per minute per visitor IP, per Cloudflare location.
-[[ratelimits]]
-name = "RATE_LIMITER"
-namespace_id = "1001"
-
-  [ratelimits.simple]
-  limit = 20
-  period = 60
+# Per-IP rate limiting ([[ratelimits]], RATE_LIMITER, 20/60s) is off for now:
+# Cloudflare rejects every version with that binding (deploy and dashboard
+# promote both fail with unknown error 10013). The code skips the limiter
+# when the binding is missing. Origin allowlist + 24h cache still apply.
 
 # The API key is NOT set here. It is an encrypted Worker secret:
 #   npx wrangler secret put NUMERAL_API_KEY
