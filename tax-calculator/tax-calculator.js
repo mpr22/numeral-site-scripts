@@ -253,7 +253,8 @@
       ctx.beginPath(); path(graticule);
       ctx.lineWidth = 1; ctx.strokeStyle = COLORS.graticule; ctx.stroke();
 
-      // other countries (coarse while moving), then the states on top
+      // other countries (coarse while moving: the 50m outlines, mostly Canada's
+      // coast, triple the cost of a frame), then the states on top
       const wl = (moving && world.lo) || world.hi || world.lo;
       if (wl) {
         ctx.beginPath(); path(wl.land);
@@ -269,7 +270,7 @@
       if (selected) {
         ctx.beginPath(); path(selected.feature);
         ctx.fillStyle = hovered === selected ? COLORS.selectedHover : COLORS.selected; ctx.fill();
-        if (counties && counties.code === selected.code && !moving) {
+        if (counties && counties.code === selected.code) {
           ctx.beginPath(); path(counties.mesh);
           ctx.lineWidth = 0.5; ctx.strokeStyle = COLORS.county; ctx.stroke();
         }
@@ -300,7 +301,8 @@
       needsDraw = true;
       requestAnimationFrame(draw);
     }
-    // Draw coarse while moving, then once more in full detail after things settle
+    // Coarser country outlines while moving, full detail once things settle.
+    // State borders and the selected state's counties are always drawn.
     function markMoving() {
       moving = true;
       clearTimeout(settleTimer);
