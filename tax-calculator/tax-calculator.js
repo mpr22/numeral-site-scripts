@@ -34,6 +34,12 @@
   const COUNTIES_URL = 'https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json';
   const WORLD_LO_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json';
   const WORLD_HI_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
+  // ZIP areas (Census 2010 ZCTAs, simplified; one TopoJSON per state) ship in this repo next to
+  // the script, so they load from the same pinned commit: .../tax-calculator/zips/CA.json
+  const SCRIPT_SRC = (document.currentScript && document.currentScript.src) || '';
+  const ZIPS_BASE = /\/tax-calculator\/tax-calculator(\.min)?\.js(\?.*)?$/.test(SCRIPT_SRC)
+    ? SCRIPT_SRC.replace(/tax-calculator(\.min)?\.js(\?.*)?$/, 'zips/')
+    : 'https://cdn.jsdelivr.net/gh/mpr22/numeral-site-scripts@main/tax-calculator/zips/';
   const DEFAULT_AMOUNT = 10000;   // cents, matches the $100.00 placeholder
 
   // Same palette as the Coverage globe (coverage/coverage-globe.js)
@@ -45,9 +51,17 @@
     graticule: 'rgba(145, 146, 162, 0.18)',
     rim: '#cbd5e1',
     shade: 'rgba(71, 85, 105, 0.10)',
+    stateHover: '#e6e9f2',
     selected: '#464a70',
     selectedHover: '#525780',
     county: '#5b5f86',
+    // once a ZIP is picked it becomes the dark shape and its state goes soft around it
+    stateSoft: '#dcdfeb',
+    countySoft: '#b4b9d0',
+    zipLine: 'rgba(255, 255, 255, 0.16)',
+    zipLineSoft: 'rgba(70, 74, 112, 0.16)',
+    zipHover: '#5d6292',
+    zipHoverSoft: '#c6cadf',
   };
   const USA_ID = '840'; // world-atlas id; the states layer draws the U.S. instead
 
@@ -73,6 +87,17 @@
     return cents > 0 && cents <= 10000000000 ? cents : null;
   }
 
+  // What the amount field shows while typing: "1234.5" → "$1,234.5", "" stays empty
+  function formatAmountInput(text) {
+    let s = String(text == null ? '' : text).replace(/[^\d.]/g, '');
+    if (!s) return '';
+    const dot = s.indexOf('.');
+    let whole = dot < 0 ? s : s.slice(0, dot);
+    const frac = dot < 0 ? null : s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    whole = whole.replace(/^0+(?=\d)/, '').slice(0, 9);
+    whole = (whole || (frac != null ? '0' : '')).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return '$' + whole + (frac != null ? '.' + frac : '');
+  }
   const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
   const formatMoney = cents => money.format(cents / 100);
 
@@ -157,7 +182,7 @@
     return [lon, lat];
   }
 
-  window.NumeralTaxCalc = { parseAmount, formatMoney, formatRate, readStateRates, stateSummary, zipSummary, errorMessage, errorField, fitScale, dragCenter };
+  window.NumeralTaxCalc = { parseAmount, formatAmountInput, formatMoney, formatRate, readStateRates, stateSummary, zipSummary, errorMessage, errorField, fitScale, dragCenter };
 
   // ---------------------------------------------------------------------------
   // Globe
@@ -181,9 +206,18 @@
     [data-taxcalc="breadcrumb"] button:hover { color: #0f172a; }
     [data-taxcalc="breadcrumb"] strong { color: #0f172a; font-weight: 500; }
     [data-taxcalc="breadcrumb"] .tc-sep { margin: 0 0.375rem; color: #94a3b8; }
-    [data-taxcalc="root"].is-loading .tax-calculator_results { opacity: 0.6; }`;
+    [data-taxcalc="root"].is-loading .tax-calculator_results { opacity: 0.6; }
+    /* the shared .coverage-map_tooltip carries the Coverage page's status icon; not here */
+    .coverage-map_tooltip[data-taxcalc="tooltip"] { background-image: none; padding-left: 12px; }
+    .taxcalc-hover {
+      position: absolute; z-index: 5; pointer-events: none; display: none; white-space: nowrap;
+      padding: 0.3125rem 0.5rem; border-radius: 0.375rem; background: #1e293b; color: #f8fafc;
+      font: 500 0.75rem/1.2 system-ui, sans-serif; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+      transform: translate(-50%, calc(-100% - 12px));
+    }
+    .taxcalc-hover span { color: #94a3b8; font-weight: 400; margin-left: 0.375rem; }`;
 
-  function createMap(host, { onStateClick }) {
+  function createMap(host, { onStateClick, onZipClick, describeState }) {
     const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const root = document.createElement('div');
     root.className = 'taxcalc-globe';
@@ -201,6 +235,10 @@
 
     const tooltip = document.querySelector('[data-taxcalc="tooltip"]');
     if (tooltip) tooltip.style.display = 'none'; // ships visible with placeholder text
+    const hoverLabel = document.createElement('div');
+    hoverLabel.className = 'taxcalc-hover';
+    hoverLabel.setAttribute('aria-hidden', 'true');
+    host.appendChild(hoverLabel);
 
     let d3, topojson, ctx;
     let states = [], byCode = {}, stateMesh = null, lower48 = null;
@@ -209,6 +247,9 @@
     // view: centre [lon, lat] and scale (px radius of the globe)
     let center = [-96, 38], k = 1, homeK = 1, minK = 1, maxK = 1;
     let selected = null, hovered = null, tip = null;
+    // ZIP layer for the selected state: { code, items: [{ zip, feature, bounds }] }
+    let zips = null, selectedZip = null, hoveredZip = null;
+    const zipCache = {};
     let anim = 0, moving = false, needsDraw = false, settleTimer = 0;
     const graticule = { type: 'MultiLineString', coordinates: [] };
 
@@ -247,7 +288,7 @@
         const home = frame(lower48, 0.62, 0.96);
         homeK = home.k;
         minK = homeK;   // it's a U.S. map: zooming out stops at the whole country
-        maxK = homeK * 80;
+        maxK = homeK * 400; // close enough to frame a city ZIP
         if (!selected && !anim && !intro) center = home.center;
       }
       if (!isFinite(maxK)) maxK = minK * 200;
@@ -284,14 +325,34 @@
 
       if (hovered && hovered !== selected) {
         ctx.beginPath(); path(hovered.feature);
-        ctx.fillStyle = COLORS.hover; ctx.fill();
+        ctx.fillStyle = COLORS.stateHover; ctx.fill();
       }
       if (selected) {
+        const soft = !!selectedZip; // a picked ZIP takes over as the dark shape
         ctx.beginPath(); path(selected.feature);
-        ctx.fillStyle = hovered === selected ? COLORS.selectedHover : COLORS.selected; ctx.fill();
+        ctx.fillStyle = soft ? COLORS.stateSoft : hovered === selected && !hoveredZip ? COLORS.selectedHover : COLORS.selected;
+        ctx.fill();
+        const zl = zips && zips.code === selected.code ? visibleZips(proj) : null;
+        if (hoveredZip && hoveredZip !== selectedZip) {
+          ctx.beginPath(); path(hoveredZip.feature);
+          ctx.fillStyle = soft ? COLORS.zipHoverSoft : COLORS.zipHover; ctx.fill();
+        }
+        if (selectedZip) {
+          ctx.beginPath(); path(selectedZip.feature);
+          ctx.fillStyle = hoveredZip === selectedZip ? COLORS.selectedHover : COLORS.selected; ctx.fill();
+        }
+        // ZIP outlines once zoomed in past the whole-state view (only those on screen)
+        if (zl && k >= zips.showK) {
+          ctx.beginPath(); zl.forEach(z => { if (z !== selectedZip) path(z.feature); });
+          ctx.lineWidth = 0.5; ctx.strokeStyle = soft ? COLORS.zipLineSoft : COLORS.zipLine; ctx.stroke();
+        }
         if (counties && counties.code === selected.code) {
           ctx.beginPath(); path(counties.mesh);
-          ctx.lineWidth = 0.5; ctx.strokeStyle = COLORS.county; ctx.stroke();
+          ctx.lineWidth = 0.6; ctx.strokeStyle = soft ? COLORS.countySoft : COLORS.county; ctx.stroke();
+        }
+        if (selectedZip) {
+          ctx.beginPath(); path(selectedZip.feature);
+          ctx.lineWidth = 1; ctx.strokeStyle = '#ffffff'; ctx.stroke();
         }
       }
 
@@ -447,6 +508,20 @@
     // -------------------------------------------------------------------------
     // Picking
     // -------------------------------------------------------------------------
+    const inBounds = ([[x0, y0], [x1, y1]], [lon, lat]) =>
+      (x0 <= x1 ? lon >= x0 && lon <= x1 : lon >= x0 || lon <= x1) && lat >= y0 && lat <= y1;
+
+    // ZIPs whose box overlaps the view; all of them when the view's edge isn't on the globe
+    function visibleZips(proj) {
+      if (!zips) return [];
+      const pts = [[0, 0], [W / 2, 0], [W, 0], [W, H / 2], [W, H], [W / 2, H], [0, H], [0, H / 2]].map(p => proj.invert(p));
+      if (pts.some(p => !p || !isFinite(p[0]) || d3.geoDistance(p, center) > Math.PI / 2 - 0.01)) return zips.items;
+      const lons = pts.map(p => p[0]), lats = pts.map(p => p[1]);
+      const x0 = Math.min(...lons), x1 = Math.max(...lons), y0 = Math.min(...lats), y1 = Math.max(...lats);
+      return zips.items.filter(z => z.bounds[1][0] >= x0 && z.bounds[0][0] <= x1 && z.bounds[1][1] >= y0 && z.bounds[0][1] <= y1);
+    }
+
+    // What's under the pointer: { state, zip } (zip only inside the selected state, once loaded)
     function pick(clientX, clientY) {
       if (!d3 || !W) return null;
       const r = canvas.getBoundingClientRect();
@@ -454,13 +529,17 @@
       if (!ll || !isFinite(ll[0])) return null;
       // the point must be on the visible hemisphere
       if (d3.geoDistance(ll, center) > Math.PI / 2) return null;
-      for (const s of states) {
-        const [[x0, y0], [x1, y1]] = s.bounds;
-        const inLon = x0 <= x1 ? ll[0] >= x0 && ll[0] <= x1 : ll[0] >= x0 || ll[0] <= x1;
-        if (!inLon || ll[1] < y0 || ll[1] > y1) continue;
-        if (d3.geoContains(s.feature, ll)) return s;
+      let state = null;
+      if (selected && inBounds(selected.bounds, ll) && d3.geoContains(selected.feature, ll)) state = selected;
+      else for (const s of states) {
+        if (inBounds(s.bounds, ll) && d3.geoContains(s.feature, ll)) { state = s; break; }
       }
-      return null;
+      if (!state) return null;
+      let zip = null;
+      if (state === selected && zips && zips.code === state.code) {
+        zip = zips.items.find(z => inBounds(z.bounds, ll) && d3.geoContains(z.feature, ll)) || null;
+      }
+      return { state, zip, x: clientX - r.left, y: clientY - r.top };
     }
     // No spinning: the globe stays on the U.S. Once zoomed in, dragging pans around the country.
     const BOUNDS = { lon: [-180, -60], lat: [15, 72] };
@@ -468,10 +547,21 @@
     function panTo(c) {
       return [Math.max(BOUNDS.lon[0], Math.min(BOUNDS.lon[1], c[0])), Math.max(BOUNDS.lat[0], Math.min(BOUNDS.lat[1], c[1]))];
     }
-    function setHover(s) {
-      if (s === hovered) return;
-      hovered = s;
-      canvas.classList.toggle('is-over-state', !!s);
+    function setHover(hit) {
+      const s = hit ? hit.state : null, z = hit ? hit.zip : null;
+      if (hit) {
+        const text = z ? `ZIP ${z.zip}` : describeState ? describeState(s.code) : s.code;
+        if (hoverLabel.textContent !== text) {
+          const [main, sub] = text.split(' · ');
+          hoverLabel.textContent = main;
+          if (sub) hoverLabel.append(Object.assign(document.createElement('span'), { textContent: sub }));
+        }
+        Object.assign(hoverLabel.style, { display: 'block', left: `${hit.x}px`, top: `${hit.y}px` });
+      } else hoverLabel.style.display = 'none';
+      // nothing to click on the selected state itself until its ZIPs are in
+      canvas.classList.toggle('is-over-state', !!s && (s !== selected || !!z));
+      if (s === hovered && z === hoveredZip) return;
+      hovered = s; hoveredZip = z;
       requestDraw();
     }
 
@@ -506,8 +596,10 @@
       dragging = false;
       canvas.classList.remove('is-dragging');
       if (moved <= 4) {
-        const s = pick(e.clientX, e.clientY);
-        if (s) onStateClick(s.code);
+        const hit = pick(e.clientX, e.clientY);
+        if (!hit) return;
+        if (hit.state !== selected) onStateClick(hit.state.code);
+        else if (hit.zip && onZipClick) onZipClick(hit.state.code, hit.zip.zip);
       }
     };
     canvas.addEventListener('pointerup', endDrag);
@@ -529,8 +621,8 @@
     // Tooltip (the page's .coverage-map_tooltip), pinned above the selected state
     // -------------------------------------------------------------------------
     function placeTooltip(proj) {
-      if (!tooltip || !tip || !tip.state) return;
-      const b = d3.geoPath(proj).bounds(tip.state.feature);
+      if (!tooltip || !tip || !tip.feature) return;
+      const b = d3.geoPath(proj).bounds(tip.feature);
       const ok = b && isFinite(b[0][0]) && b[1][0] - b[0][0] > 0;
       if (!ok) { tooltip.style.display = 'none'; return; }
       const x = Math.max(8, Math.min(W - 8, (b[0][0] + b[1][0]) / 2));
@@ -543,7 +635,9 @@
       const s = tooltip.querySelector('[data-taxcalc="tooltip-text"]');
       if (t) t.textContent = title;
       if (s) s.textContent = text;
-      tip = { state: byCode[code] };
+      const st = byCode[code];
+      if (!st) return;
+      tip = { feature: selectedZip && selectedZip.code === code ? selectedZip.feature : st.feature };
       if (d3 && W) placeTooltip(projection());
     }
     function hideTooltip() { tip = null; if (tooltip) tooltip.style.display = 'none'; }
@@ -569,6 +663,34 @@
           (a, b) => a !== b && String(a.id).slice(0, 2) === fips && String(b.id).slice(0, 2) === fips),
       };
       requestDraw();
+    }
+
+    // A state's ZIP areas, fetched once and kept
+    function loadZips(code) {
+      if (!zipCache[code]) {
+        zipCache[code] = fetch(`${ZIPS_BASE}${code}.json`)
+          .then(r => { if (!r.ok) throw new Error(`zips ${code}: ${r.status}`); return r.json(); })
+          .then(topo => {
+            const obj = topo.objects[Object.keys(topo.objects)[0]];
+            const items = topojson.feature(topo, obj).features.map(f => ({
+              zip: String(f.id || (f.properties && f.properties.zip) || ''), code, feature: f, bounds: d3.geoBounds(f),
+            })).filter(z => /^\d{5}$/.test(z.zip));
+            return { code, items, byZip: Object.fromEntries(items.map(z => [z.zip, z])) };
+          })
+          .catch(err => { delete zipCache[code]; throw err; });
+      }
+      return zipCache[code];
+    }
+    async function useZips(code) {
+      const z = await loadZips(code);
+      if (!selected || selected.code !== code) return null;
+      if (!zips || zips.code !== code) {
+        // outlines appear once zoomed in a little past the state's own frame
+        const fit = frame(selected.feature, 0.55, 0.62);
+        zips = { ...z, showK: fit.k * 1.8 };
+        requestDraw();
+      }
+      return zips;
     }
 
     async function load() {
@@ -629,14 +751,38 @@
       hasState: code => !!byCode[code],
       selectState(code) {
         const s = byCode[code] || null;
+        if (s !== selected) { counties = null; zips = null; }
         selected = s;
-        counties = null;
+        selectedZip = null; hoveredZip = null;
         if (!d3 || !W) return;
         if (!s) { hideTooltip(); flyTo({ center: frame(lower48, 0.62, 0.96).center, k: homeK }); return; }
         // Alaska and Hawaii are far apart from their own islands' extremes; frame them a bit looser
         const fit = s.code === 'AK' ? frame(s.feature, 0.5, 0.7) : frame(s.feature, 0.55, 0.62);
         flyTo(fit);
-        drawCounties(code).catch(() => {});
+        if (!counties) drawCounties(code).catch(() => {});
+        useZips(code).catch(() => {});
+      },
+      // Zoom to a ZIP and make it the dark shape. Resolves false when the ZIP has no area on file
+      // (PO-box-only and newer ZIPs): the state stays selected and framed instead.
+      async selectZip(code, zip) {
+        const s = byCode[code];
+        if (!s || !d3 || !W) return false;
+        if (selected !== s) {
+          selected = s; counties = null; zips = null; selectedZip = null;
+          drawCounties(code).catch(() => {});
+        }
+        let z = null;
+        try { z = (await useZips(code)) || null; } catch (e) { z = null; }
+        if (selected !== s) return false;
+        const hit = z && z.byZip[zip];
+        if (!hit) {
+          selectedZip = null;
+          flyTo(code === 'AK' ? frame(s.feature, 0.5, 0.7) : frame(s.feature, 0.55, 0.62));
+          return false;
+        }
+        selectedZip = hit;
+        flyTo(frame(hit.feature, 0.32, 0.42));
+        return true;
       },
       showTooltip,
       hideTooltip,
@@ -775,7 +921,11 @@
         renderCrumb(code, zip);
         if (hint) hint.textContent = 'Rates shown are for general merchandise';
         const place = data.city ? `${data.city}, ${code} ${zip}` : `${rates[code].name} ${zip}`;
-        if (map) map.showTooltip(code, place, zipSummary(data));
+        if (map) {
+          map.showTooltip(code, place, zipSummary(data));
+          // zoom to the ZIP, then pin the tooltip to it (stays on the state if the ZIP has no area on file)
+          map.selectZip(code, zip).then(() => { if (ticket === inflight) map.showTooltip(code, place, zipSummary(data)); });
+        }
       } catch (e) {
         if (ticket === inflight) setError(errorMessage(0), 'zip');
       } finally {
@@ -805,6 +955,26 @@
     }));
     stateEl.addEventListener('change', () => { zipEl.value = ''; showState(stateEl.value); });
     zipEl.addEventListener('input', () => { zipEl.value = zipEl.value.replace(/\D/g, '').slice(0, 5); });
+    // Amount always reads as dollars: "$" in front, thousands commas, two decimals at most;
+    // tidied to "$1,234.50" on blur. parseAmount() reads it back.
+    if (amountEl) {
+      amountEl.setAttribute('inputmode', 'decimal');
+      amountEl.addEventListener('input', () => {
+        const v = amountEl.value, end = amountEl.selectionEnd == null ? v.length : amountEl.selectionEnd;
+        const keep = v.slice(0, end).replace(/[^\d.]/g, '').length; // digits/dot before the caret
+        const next = formatAmountInput(v);
+        if (next === v) return;
+        amountEl.value = next;
+        let pos = next.length, n = 0;
+        for (let i = 0; i < next.length; i++) { if (n === keep) { pos = i; break; } if (/[\d.]/.test(next[i])) n++; }
+        if (keep === 0) pos = next ? 1 : 0;
+        try { amountEl.setSelectionRange(pos, pos); } catch (e) { /* type=number etc. */ }
+      });
+      amountEl.addEventListener('blur', () => {
+        const cents = parseAmount(amountEl.value);
+        if (amountEl.value.trim() && cents != null) amountEl.value = formatMoney(cents);
+      });
+    }
     let amountTimer = 0;
     if (amountEl) amountEl.addEventListener('input', () => {
       clearTimeout(amountTimer);
@@ -818,6 +988,9 @@
       const start = () => {
         map = createMap(mapHost, {
           onStateClick: code => { stateEl.value = code; zipEl.value = ''; showState(code); },
+          // clicking inside the selected state looks up the ZIP under the pointer
+          onZipClick: (code, zip) => { stateEl.value = code; zipEl.value = zip; setError(''); lookup(); },
+          describeState: code => (rates[code] ? `${rates[code].name} · ${formatRate(rates[code].rate)} state rate` : code),
         });
         map.load().then(() => { if (rates[stateEl.value]) showState(stateEl.value); })
           .catch(e => console.warn('[tax-calculator] map failed to load', e));
