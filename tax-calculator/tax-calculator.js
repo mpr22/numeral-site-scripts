@@ -7,8 +7,9 @@
  *   [data-taxcalc="amount|state|zip"]   the three fields
  *   [data-taxcalc="rate|rate-label|price|tax|total"]   results card
  *   [data-taxcalc="submit"]       the arrow next to the ZIP field (falls back to .arrow-button)
- *   [data-taxcalc="state"] option the state dropdown; each option has data-rate (percent) and
- *                                 data-local ("none" or "varies"). Edit rates there, in Webflow.
+ *   [data-taxcalc="state"] option the state dropdown; option values are state codes ("CA"). Base rates
+ *                                 are built in (STATE_RATES below): Webflow strips custom attributes
+ *                                 from <option>s on publish. data-rate / data-local still override.
  * Errors show under the field they belong to, the same way as the /demo form: a .form-field-error
  * slot is added to the field's wrapper (.coverage-form_field). The look comes from the site-wide
  * head code.
@@ -82,16 +83,34 @@
   }
 
   // State dropdown options → { MI: { name, rate (decimal), local: 'none'|'varies' } }
+  // State base rates (percent) and whether local rates apply (1) or not (0).
+  // Tax Foundation, July 1, 2026; CA, UT and VA include their mandatory statewide
+  // local add-ons. MN, NJ, MO and NM use the exact statutory rate (the table rounds).
+  // Webflow drops custom attributes on <option>s when it publishes, so the
+  // data-rate / data-local attributes are only an optional override.
+  const STATE_RATES = {
+    AL: [4, 1], AK: [0, 1], AZ: [5.6, 1], AR: [6.5, 1], CA: [7.25, 1], CO: [2.9, 1], CT: [6.35, 0],
+    DE: [0, 0], DC: [6, 0], FL: [6, 1], GA: [4, 1], HI: [4, 1], ID: [6, 1], IL: [6.25, 1], IN: [7, 0],
+    IA: [6, 1], KS: [6.5, 1], KY: [6, 0], LA: [5, 1], ME: [5.5, 0], MD: [6, 0], MA: [6.25, 0], MI: [6, 0],
+    MN: [6.875, 1], MS: [7, 1], MO: [4.225, 1], MT: [0, 0], NE: [5.5, 1], NV: [6.85, 1], NH: [0, 0],
+    NJ: [6.625, 1], NM: [4.875, 1], NY: [4, 1], NC: [4.75, 1], ND: [5, 1], OH: [5.75, 1], OK: [4.5, 1],
+    OR: [0, 0], PA: [6, 1], RI: [7, 0], SC: [6, 1], SD: [4.2, 1], TN: [7, 1], TX: [6.25, 1], UT: [6.1, 1],
+    VT: [6, 1], VA: [5.3, 1], WA: [6.5, 1], WV: [6, 1], WI: [5, 1], WY: [4, 1]
+  };
+
   function readStateRates(options) {
     const out = {};
     options.forEach(opt => {
-      const code = (opt.value || '').toUpperCase();
-      const rate = parseFloat(opt.getAttribute('data-rate'));
+      const code = (opt.value || '').trim().toUpperCase();
+      const known = STATE_RATES[code];
+      const attr = parseFloat(opt.getAttribute('data-rate'));
+      const rate = !isNaN(attr) ? attr : known ? known[0] : NaN;
       if (!code || isNaN(rate)) return;
+      const localAttr = opt.getAttribute('data-local');
       out[code] = {
         name: opt.textContent.trim(),
         rate: rate / 100,
-        local: opt.getAttribute('data-local') === 'none' ? 'none' : 'varies',
+        local: localAttr ? (localAttr === 'none' ? 'none' : 'varies') : known && !known[1] ? 'none' : 'varies',
       };
     });
     return out;
@@ -637,7 +656,7 @@
     const arrow = $('submit') || root.querySelector('.arrow-button');
     const mapHost = $('map'), crumb = $('breadcrumb'), hint = $('hint');
     const endpoint = (root.getAttribute('data-endpoint') || '').replace(/\/+$/, '');
-    const rates = readStateRates(document.querySelectorAll('[data-taxcalc="state"] option[data-rate]'));
+    const rates = readStateRates(document.querySelectorAll('[data-taxcalc="state"] option'));
     if (!form || !stateEl || !zipEl) return;
 
     const style = document.createElement('style');
