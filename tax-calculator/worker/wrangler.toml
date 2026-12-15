@@ -3,9 +3,10 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 # Sites allowed to call the Worker (comma-separated, exact origins).
-# numeral-hq.webflow.io is the Webflow staging domain, for testing before launch.
+# numeral-hq.webflow.io is the Webflow staging domain, and numeral-hq.canvas.webflow.com is where
+# Webflow runs page code in the Designer's Preview and Comment modes, for testing before launch.
 [vars]
-ALLOWED_ORIGINS = "https://www.numeral.com,https://numeral.com,https://www.numeralhq.com,https://numeralhq.com,https://numeral-hq.webflow.io"
+ALLOWED_ORIGINS = "https://www.numeral.com,https://numeral.com,https://www.numeralhq.com,https://numeralhq.com,https://numeral-hq.webflow.io,https://numeral-hq.canvas.webflow.com"
 
 # 20 lookups per minute per visitor IP, per Cloudflare location.
 [[ratelimits]]
