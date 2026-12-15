@@ -90,7 +90,8 @@ export default {
       // Log details for us; give the browser only the error code.
       console.error("Numeral error", upstream.status, requestId, JSON.stringify(data));
       return json(
-        { error: "calculation_failed", code: data?.error?.error_code || null },
+        // 2026-01-01+ errors are { code, type, message }; older ones { error: { error_code } }.
+        { error: "calculation_failed", code: data?.type || data?.error?.error_code || null },
         upstream.status >= 500 ? 502 : 422,
         cors
       );
@@ -111,31 +112,40 @@ export default {
 };
 
 /**
- * Request body for POST /tax/calculations.
+ * Request body for POST /tax/calculations (API version 2026-11-01).
  *
- * OPEN QUESTION FOR JAKE: the docs list address_line_1 and address_city as
- * required, but the page only collects state + zip. They are left out here
- * until he confirms whether a zip-only lookup is accepted. If it isn't, this
- * is the only function to change.
+ * ZIP-only lookup: the page collects only state + ZIP. The API still wants the
+ * address_line_1 and address_city keys present (a missing key is a 400
+ * MISSING_FIELD), but they can be empty; Numeral then resolves the rate at ZIP
+ * level and reports address_resolution_status "POSTAL_ONLY".
+ *
+ * origin_address is the same ZIP. The calculator answers "what is the rate in
+ * this ZIP", so seller and buyer are treated as being in the same place. That
+ * gives the local rate in origin-based states too, and doesn't depend on the
+ * test account having a default origin (otherwise MISSING_ORIGIN_ADDRESS).
  */
 export function buildCalculationRequest({ state, zip, amount }) {
+  const place = {
+    address_line_1: "",
+    address_city: "",
+    address_province: state,
+    address_postal_code: zip,
+    address_country: "US",
+  };
   return {
     customer: {
-      address: {
-        address_province: state,
-        address_postal_code: zip,
-        address_country: "US",
-        address_type: "shipping",
-      },
+      address: { ...place, address_type: "shipping" },
     },
+    // address_type is only valid on customer.address (UNKNOWN_FIELD otherwise).
+    origin_address: { ...place },
     order_details: {
       customer_currency_code: "USD",
       tax_included_in_amount: false,
-      automatic_tax: "auto", // required since API version 2025-05-12
+      automatic_tax: "auto", // required; must be "auto" for US addresses
       line_items: [
         {
           product_category: PRODUCT_CATEGORY,
-          amount, // total line price in cents
+          amount, // per-unit price in cents since 2026-01-01; quantity 1 = line total
           quantity: 1,
         },
       ],
@@ -154,17 +164,24 @@ export function summarize(calc) {
   const taxAmount = calc.total_tax_amount ?? line.tax_amount ?? 0;
   const total = calc.total_amount_including_tax ?? amount + taxAmount;
 
-  // Effective rate per the docs: tax_amount / amount_excluding_tax (don't sum rates).
-  const totalRate = amount > 0 ? taxAmount / amount : 0;
+  // Effective rate: the API returns it from 2026-11-01; otherwise
+  // tax_amount / amount_excluding_tax (don't sum the row rates).
+  const totalRate =
+    typeof calc.effective_tax_rate === "number"
+      ? calc.effective_tax_rate
+      : amount > 0
+        ? taxAmount / amount
+        : 0;
 
+  // 2026-11-01 rows: tax_authority_name ("Illinois", "Cook County"),
+  // rate_type ("GENERAL STATE SALES TAX"), tax_authority_type often "".
   const jurisdictions = (line.tax_jurisdictions || []).map((j) => ({
-    name: j.jurisdiction_name ?? null,
+    name: j.tax_authority_name || j.jurisdiction_name || null,
     level: (j.tax_authority_type || j.rate_type || "").toString().toUpperCase() || null,
     rate: Number(j.tax_rate) || 0,
   }));
 
-  // State share = rows marked as state level; everything else is local.
-  // Check this against a real 2026-11-01 response: field names may differ.
+  // State share = rows whose type says STATE; everything else is local.
   const stateRate = jurisdictions
     .filter((j) => j.level?.includes("STATE"))
     .reduce((sum, j) => sum + j.rate, 0);
@@ -180,6 +197,7 @@ export function summarize(calc) {
     jurisdictions,
     // Newer API versions say which address they resolved; the page shows the city when there is one.
     city: calc.address_used?.address_city || null,
+    resolution: calc.address_resolution_status || null, // EXACT, POSTAL_FALLBACK_1, POSTAL_ONLY
     expiresAt: calc.expires_at ?? null,
     testmode: calc.testmode ?? null,
   };

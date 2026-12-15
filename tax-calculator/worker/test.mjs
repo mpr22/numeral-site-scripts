@@ -9,6 +9,7 @@ const env = { NUMERAL_API_KEY: "sk_test_fake", ALLOWED_ORIGINS: ORIGIN };
 let lastUpstream;
 globalThis.fetch = async (url, init) => {
   lastUpstream = { url, init, body: JSON.parse(init.body) };
+  // Shaped like a 2026-11-01 response (field names from the docs example).
   return new Response(
     JSON.stringify({
       id: "calc_123",
@@ -19,12 +20,21 @@ globalThis.fetch = async (url, init) => {
       total_amount_including_tax: 10600,
       expires_at: Math.floor(Date.now() / 1000) + 86400,
       testmode: true,
+      effective_tax_rate: 0.06,
+      address_resolution_status: "POSTAL_ONLY",
+      address_used: { address_city: "Detroit", address_province: "MI", address_postal_code: "48226", address_country: "US" },
       line_items: [
         {
           tax_amount: 600,
           amount_excluding_tax: 10000,
           tax_jurisdictions: [
-            { jurisdiction_name: "Michigan", tax_authority_type: "STATE", tax_rate: 0.06 },
+            {
+              tax_rate: 0.06,
+              rate_type: "GENERAL STATE SALES TAX",
+              tax_authority_name: "Michigan",
+              tax_authority_type: "",
+              tax_type: "SALES",
+            },
           ],
         },
       ],
@@ -45,6 +55,9 @@ assert.deepEqual(
   { total: 10600, tax: 600, rate: 0.06, state: 0.06, local: 0 }
 );
 assert.equal(res.headers.get("Access-Control-Allow-Origin"), ORIGIN);
+assert.equal(body.jurisdictions[0].name, "Michigan");
+assert.equal(body.city, "Detroit");
+assert.equal(body.resolution, "POSTAL_ONLY");
 
 // 2. Request sent to Numeral has the right shape
 assert.equal(lastUpstream.url, "https://api.numeralhq.com/tax/calculations");
@@ -56,6 +69,18 @@ assert.equal(li.amount, 10000);
 assert.equal(lastUpstream.body.order_details.automatic_tax, "auto");
 assert.equal(lastUpstream.body.customer.address.address_province, "MI");
 assert.equal(lastUpstream.body.customer.address.address_postal_code, "48226");
+// ZIP-only: street and city keys present but empty (a missing key is MISSING_FIELD).
+assert.equal(lastUpstream.body.customer.address.address_line_1, "");
+assert.equal(lastUpstream.body.customer.address.address_city, "");
+assert.equal(lastUpstream.body.customer.address.address_type, "shipping");
+// Origin = same ZIP, without address_type (UNKNOWN_FIELD on origin_address).
+assert.deepEqual(lastUpstream.body.origin_address, {
+  address_line_1: "",
+  address_city: "",
+  address_province: "MI",
+  address_postal_code: "48226",
+  address_country: "US",
+});
 
 // 3. Key never leaks into the response
 assert.ok(!JSON.stringify(body).includes("sk_test_fake"));
@@ -95,3 +120,17 @@ assert.equal(res.status, 422);
 assert.deepEqual(await res.json(), { error: "calculation_failed", code: "missing_field" });
 
 console.log("All tests passed");
+
+// 8. The 2026-11-01 error format ({ code, type, message }) reaches the page as a code
+globalThis.fetch = async () =>
+  new Response(
+    JSON.stringify({ code: 400, type: "ZIP_STATE_MISMATCH", message: "Postal code doesn't match address_province" }),
+    { status: 400 }
+  );
+console.error = () => {};
+res = await get("state=CA&zip=10001");
+console.error = origErr;
+assert.equal(res.status, 422);
+assert.deepEqual(await res.json(), { error: "calculation_failed", code: "ZIP_STATE_MISMATCH" });
+
+console.log("worker tests passed");
