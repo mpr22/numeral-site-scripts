@@ -29,7 +29,10 @@ const HTML = ({ endpoint = '' } = {}) => `
 </div></section>`;
 
 async function load(opts = {}) {
-  const dom = new JSDOM(`<!doctype html><body>${HTML(opts)}</body>`, { url: 'https://www.numeral.com/sales-tax-calculator', runScripts: 'outside-only', pretendToBeVisual: true });
+  let html = HTML(opts);
+  // As Webflow publishes it: <option value="MI">Michigan</option>, no custom attributes.
+  if (opts.plainOptions) html = html.replace(/ data-(rate|local)="[^"]*"/g, '').replace('<option value="OR">Oregon</option>', '<option value="OR">Oregon</option><option value="MN">Minnesota</option>');
+  const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { url: 'https://www.numeral.com/sales-tax-calculator', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   w.console.warn = () => {};
   w.__calls = [];
@@ -197,4 +200,23 @@ test('errors sit under their field, like the /demo form, and clear when that fie
   assert.equal(errorCount(w), 1);
   q(w, 'zip').dispatchEvent(new w.Event('input', { bubbles: true }));
   assert.equal(errorCount(w), 0, 'typing in the field clears its error');
+});
+
+test('works with the dropdown as Webflow publishes it (no data-rate on options)', async () => {
+  const w = await load({ plainOptions: true, endpoint: 'https://calc.example', reply: { amount: 10000, totalRate: 0.08625, stateRate: 0.0725, localRate: 0.01375, taxAmount: 863 } });
+  assert.equal(w.document.querySelector('[data-taxcalc="state"] option[data-rate]'), null);
+  pickState(w, 'MI');
+  assert.equal(text(w, 'rate'), '6%');
+  assert.equal(text(w, 'rate-label'), 'Total tax rate', 'MI has no local taxes');
+  pickState(w, 'MN');
+  assert.equal(text(w, 'rate'), '6.875%');
+  pickState(w, 'CA');
+  assert.equal(text(w, 'rate'), '7.25%');
+  assert.equal(text(w, 'rate-label'), 'State tax rate');
+  q(w, 'zip').value = '94103';
+  submit(w);
+  await tick(); await tick();
+  assert.equal(errorCount(w), 0);
+  assert.equal(w.__calls.length, 1);
+  assert.equal(text(w, 'rate'), '8.625%');
 });
