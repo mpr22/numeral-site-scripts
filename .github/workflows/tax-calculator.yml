@@ -41,6 +41,9 @@ jobs:
         uses: cloudflare/wrangler-action@v3
         with:
           workingDirectory: tax-calculator/worker
+          # The action's default (3.90) can't update secrets on an existing
+          # Worker and ignores the [[ratelimits]] binding. Pin a current v4.
+          wranglerVersion: "4.173.1"
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # Copies the key from GitHub's encrypted secrets into the Worker's encrypted secrets.
