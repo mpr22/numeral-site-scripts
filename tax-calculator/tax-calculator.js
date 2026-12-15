@@ -209,8 +209,6 @@
     [data-taxcalc="root"].is-loading .tax-calculator_results { opacity: 0.6; }
     /* the shared .coverage-map_tooltip carries the Coverage page's status icon; not here */
     .coverage-map_tooltip[data-taxcalc="tooltip"] { background-image: none; padding-left: 12px; }
-    /* pinned tooltip and the hover label share one colour (slate 800) */
-    .coverage-map_tooltip[data-taxcalc="tooltip"] { background-color: #1e293b; color: #f8fafc; }
     .taxcalc-hover {
       position: absolute; z-index: 5; pointer-events: none; display: none; white-space: nowrap;
       padding: 0.3125rem 0.5rem; border-radius: 0.375rem; background: #1e293b; color: #f8fafc;
