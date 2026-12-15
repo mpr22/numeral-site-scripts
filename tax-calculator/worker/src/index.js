@@ -164,22 +164,30 @@ export function summarize(calc) {
   const taxAmount = calc.total_tax_amount ?? line.tax_amount ?? 0;
   const total = calc.total_amount_including_tax ?? amount + taxAmount;
 
-  // Effective rate: the API returns it from 2026-11-01; otherwise
-  // tax_amount / amount_excluding_tax (don't sum the row rates).
-  const totalRate =
+  // 2026-11-01 rows: tax_authority_name ("Illinois", "Cook County"),
+  // rate_type ("GENERAL STATE SALES TAX"), tax_authority_type often "".
+  const rows = line.tax_jurisdictions || [];
+  const jurisdictions = rows.map((j) => ({
+    name: j.tax_authority_name || j.jurisdiction_name || null,
+    level: (j.tax_authority_type || j.rate_type || "").toString().toUpperCase() || null,
+    rate: Number(j.tax_rate) || 0,
+  }));
+
+  // Rate shown on the page. The effective rate (tax / amount) carries cent
+  // rounding: SF on $100 is $8.63 tax, so 8.63% instead of the real 8.625%.
+  // Use the sum of the row rates when it explains the tax to within a cent
+  // and there are no flat fees; otherwise (Tennessee single-article rules,
+  // caps, fees) fall back to the effective rate, as the docs recommend.
+  const effective =
     typeof calc.effective_tax_rate === "number"
       ? calc.effective_tax_rate
       : amount > 0
         ? taxAmount / amount
         : 0;
-
-  // 2026-11-01 rows: tax_authority_name ("Illinois", "Cook County"),
-  // rate_type ("GENERAL STATE SALES TAX"), tax_authority_type often "".
-  const jurisdictions = (line.tax_jurisdictions || []).map((j) => ({
-    name: j.tax_authority_name || j.jurisdiction_name || null,
-    level: (j.tax_authority_type || j.rate_type || "").toString().toUpperCase() || null,
-    rate: Number(j.tax_rate) || 0,
-  }));
+  const rowSum = jurisdictions.reduce((sum, j) => sum + j.rate, 0);
+  const hasFees = rows.some((j) => Number(j.fee_amount) > 0);
+  const totalRate =
+    !hasFees && amount > 0 && Math.abs(rowSum * amount - taxAmount) <= 1 ? rowSum : effective;
 
   // State share = rows whose type says STATE; everything else is local.
   const stateRate = jurisdictions

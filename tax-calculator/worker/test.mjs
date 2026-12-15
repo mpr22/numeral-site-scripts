@@ -121,6 +121,28 @@ assert.deepEqual(await res.json(), { error: "calculation_failed", code: "missing
 
 console.log("All tests passed");
 
+// 9. Displayed rate: row sum when it explains the tax (SF $100: $8.63 tax, 8.625%),
+//    effective rate when it doesn't (Tennessee single-article style cap).
+import { summarize } from "./src/index.js";
+const sf = summarize({
+  total_amount_excluding_tax: 10000, total_tax_amount: 863, effective_tax_rate: 0.0863,
+  line_items: [{ tax_jurisdictions: [
+    { tax_rate: 0.0725, rate_type: "GENERAL STATE SALES TAX", tax_authority_name: "California", fee_amount: 0 },
+    { tax_rate: 0.01375, rate_type: "GENERAL COUNTY LOCAL SALES TAX", tax_authority_name: "San Francisco", fee_amount: 0 },
+  ] }],
+});
+assert.deepEqual([sf.totalRate, sf.stateRate, sf.localRate], [0.08625, 0.0725, 0.01375]);
+const tn = summarize({
+  total_amount_excluding_tax: 1000000, total_tax_amount: 78800, effective_tax_rate: 0.0788,
+  line_items: [{ tax_jurisdictions: [
+    { tax_rate: 0.07, rate_type: "GENERAL STATE SALES TAX", fee_amount: 0 },
+    { tax_rate: 0.0225, rate_type: "GENERAL COUNTY LOCAL SALES TAX", fee_amount: 0 },
+    { tax_rate: 0.0275, rate_type: "SINGLE ARTICLE STATE", fee_amount: 0 },
+    { tax_rate: 0.0025, rate_type: "OTHER", fee_amount: 0 },
+  ] }],
+});
+assert.equal(tn.totalRate, 0.0788);
+
 // 8. The 2026-11-01 error format ({ code, type, message }) reaches the page as a code
 globalThis.fetch = async () =>
   new Response(
