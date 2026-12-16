@@ -220,3 +220,20 @@ test('works with the dropdown as Webflow publishes it (no data-rate on options)'
   assert.equal(w.__calls.length, 1);
   assert.equal(text(w, 'rate'), '8.625%');
 });
+
+test('amount field always shows a $ and reads back as cents', async () => {
+  const w = await load();
+  const f = w.NumeralTaxCalc.formatAmountInput;
+  assert.equal(f(''), '');
+  assert.equal(f('100'), '$100');
+  assert.equal(f('$1234.567'), '$1,234.56');
+  assert.equal(f('.5'), '$0.5');
+  assert.equal(f('00012'), '$12');
+  assert.equal(f('12a3'), '$123');
+  const a = q(w, 'amount');
+  a.value = '2500'; a.dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert.equal(a.value, '$2,500');
+  a.dispatchEvent(new w.Event('blur'));
+  assert.equal(a.value, '$2,500.00');
+  assert.equal(w.NumeralTaxCalc.parseAmount(a.value), 250000);
+});
